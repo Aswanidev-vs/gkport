@@ -234,3 +234,133 @@ func TestViewFilterMode(t *testing.T) {
 		}
 	}
 }
+
+// A refresh must not move the highlight onto a different socket: the cursor is a
+// position, so it is re-anchored on the selected (port, pid) instead.
+func TestReselectIndexAnchorsOnPort(t *testing.T) {
+	tests := []struct {
+		name      string
+		ports     []PortInfo
+		cursor    int
+		want      PortInfo // row selected before the refresh
+		wantIndex int
+	}{
+		{
+			name:      "row appears above the selection",
+			ports:     []PortInfo{{Port: 1080, PID: 1}, {Port: 3000, PID: 100}, {Port: 5173, PID: 200}},
+			cursor:    0,
+			want:      PortInfo{Port: 3000, PID: 100},
+			wantIndex: 1,
+		},
+		{
+			name:      "row disappears above the selection",
+			ports:     []PortInfo{{Port: 5173, PID: 200}},
+			cursor:    2,
+			want:      PortInfo{Port: 5173, PID: 200},
+			wantIndex: 0,
+		},
+		{
+			name:      "selected port vanished falls back to the clamped index",
+			ports:     []PortInfo{{Port: 3000, PID: 100}, {Port: 8080, PID: 400}},
+			cursor:    1,
+			want:      PortInfo{Port: 5173, PID: 200},
+			wantIndex: 1,
+		},
+		{
+			name:      "port rebound to another pid is not followed",
+			ports:     []PortInfo{{Port: 5173, PID: 999}, {Port: 8080, PID: 400}},
+			cursor:    1,
+			want:      PortInfo{Port: 5173, PID: 200},
+			wantIndex: 1,
+		},
+		{
+			name:      "unresolved pid matches on port alone",
+			ports:     []PortInfo{{Port: 3000, PID: 0}, {Port: 5173, PID: 200}},
+			cursor:    0,
+			want:      PortInfo{Port: 3000, PID: 0},
+			wantIndex: 0,
+		},
+		{
+			name:      "everything gone clamps to the top",
+			ports:     nil,
+			cursor:    3,
+			want:      PortInfo{Port: 5173, PID: 200},
+			wantIndex: 0,
+		},
+		{
+			name:      "no previous selection clamps the old index",
+			ports:     []PortInfo{{Port: 3000, PID: 100}, {Port: 5173, PID: 200}},
+			cursor:    9,
+			want:      PortInfo{},
+			wantIndex: 1,
+		},
+	}
+	for _, tt := range tests {
+		if got := reselectIndex(tt.ports, tt.cursor, tt.want); got != tt.wantIndex {
+			t.Errorf("%s: reselectIndex = %d, want %d", tt.name, got, tt.wantIndex)
+		}
+	}
+}
+
+// The TUI has to rescan on its own: without the tick a port that starts elsewhere
+// never appears and a socket that already died lingers under the cursor.
+func TestInitArmsRefreshTick(t *testing.T) {
+	m := testModel()
+	if m.Init() == nil {
+		t.Fatal("Init returned no command: the list would never refresh")
+	}
+
+	updated, cmd := m.Update(refreshTickMsg{})
+	got := updated.(model)
+	if cmd == nil || !got.scanning {
+		t.Fatalf("tick did not re-arm and dispatch a scan: cmd=%v scanning=%v", cmd, got.scanning)
+	}
+
+	// A beat that lands inside the confirm dialog must not dispatch a scan at all:
+	// the row the user is about to answer must not move underneath them.
+	got.mode = modeConfirm
+	got.selected = &got.ports[0]
+	got.scanning = false
+	updated, cmd = got.Update(refreshTickMsg{})
+	got = updated.(model)
+	if cmd == nil {
+		t.Errorf("tick stopped re-arming inside the confirm dialog")
+	}
+	if got.scanning {
+		t.Errorf("tick dispatched a scan inside the confirm dialog")
+	}
+}
+
+func TestRefreshDropsResultsWhileConfirming(t *testing.T) {
+	m := testModel()
+	m.cursor = 1 // 5173
+	m.selected = &m.ports[1]
+	m.mode = modeConfirm
+
+	fresh := []PortInfo{
+		{Port: 1080, PID: 1, Name: "proxy.exe"},
+		{Port: 3000, PID: 100, Name: "node.exe"},
+		{Port: 5173, PID: 200, Name: "node.exe"},
+	}
+	updated, _ := m.Update(portsMsg{ports: fresh})
+	got := updated.(model)
+	if len(got.ports) != 3 || got.ports[1].Port != 5173 || got.selected == nil || got.selected.Port != 5173 {
+		t.Fatalf("refresh replaced the list under the confirm dialog: %v", got.ports)
+	}
+	if got.scanning {
+		t.Errorf("in-flight flag stuck after a dropped result")
+	}
+
+	// The same result is adopted once the decision point is gone, and the cursor
+	// follows port 5173 to its new row instead of staying on index 1.
+	got.mode = modeBrowse
+	got.selected = nil
+	updated, _ = got.Update(portsMsg{ports: fresh})
+	got = updated.(model)
+	if got.cursor != 2 || got.visiblePorts()[got.cursor].Port != 5173 {
+		t.Errorf("cursor = %d on port %d, want 2 on 5173", got.cursor, got.visiblePorts()[got.cursor].Port)
+	}
+	if !strings.Contains(ansi.Strip(got.View()), "refreshed") {
+		t.Errorf("status line does not report the refresh:\n%s", got.View())
+	}
+}

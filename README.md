@@ -329,7 +329,8 @@ Killed PID 14512 (port 5173)
 - **Admin rights** reveal service-owned ports; without them those ports are
   treated as protected (fail-safe, never fail-open)
 - **Safe by default**: every kill asks for confirmation unless you pass `-y`
-- **Real-time**: the TUI rescans automatically after each kill, and waits for
+- **Real-time**: the TUI rescans every few seconds while it is open (and again
+  right after each kill), keeping the highlight on the same port; it waits for
   Windows to release the killed socket first — so you never see a dead owner
   linger in the list as `(unknown)`
 - **Windows-only** process info (gopsutil + `taskkill` fallback)
