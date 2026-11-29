@@ -896,6 +896,27 @@ func onOff(on bool) string {
 	return "off"
 }
 
+func (m *model) cycleSort() {
+	switch m.sortKey {
+	case "port":
+		m.sortKey = "pid"
+	case "pid":
+		m.sortKey = "name"
+	default:
+		m.sortKey = "port"
+	}
+	sortPorts(m.ports, m.sortKey)
+	m.status = "sorted by " + m.sortKey
+	m.clampCursor()
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
 func (m model) Init() tea.Cmd {
 	return refreshTickCmd()
 }
