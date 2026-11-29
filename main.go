@@ -37,7 +37,7 @@ type PortInfo struct {
 
 // Overridden at build time by the release workflow:
 // go build -ldflags "-X main.version=v1.2.3".
-var version = "v0.4.2"
+var version = "v0.4.4"
 
 var commonDevPorts = []int{3000, 3001, 3002, 4000, 5000, 5001, 8000, 5173, 8001, 8080, 8081, 9000, 9090}
 
@@ -148,21 +148,24 @@ type portsMsg struct {
 }
 
 type model struct {
-	ports     []PortInfo
-	cursor    int
-	height    int
-	width     int
-	mode      appMode
-	textInput textinput.Model
-	spinner   spinner.Model
-	selected  *PortInfo
-	status    string
-	quitting  bool
-	showPath  bool
-	showInfo  bool
-	killing   bool
-	filter    string
-	sortKey   string
+	ports      []PortInfo
+	cursor     int
+	height     int
+	width      int
+	mode       appMode
+	textInput  textinput.Model
+	spinner    spinner.Model
+	selected   *PortInfo
+	status     string
+	quitting   bool
+	showPath   bool
+	showInfo   bool
+	killing    bool
+	filter     string
+	sortKey    string
+	scanning   bool
+	scanFailed bool
+	lastScan   time.Time
 }
 
 // protectReason explains why a port must not be killed, or returns "" when it
@@ -262,6 +265,21 @@ func scanPortsCmd(sortKey string) tea.Cmd {
 		sortPorts(ports, sortKey)
 		return portsMsg{ports: ports}
 	}
+}
+
+// refreshInterval paces the background rescan. A full scan re-resolves every
+// owner process through gopsutil, which costs tens of milliseconds on a busy
+// machine: probing faster would burn CPU for a table that rarely changes, and
+// probing slower would leave a dead socket under the cursor long enough for
+// Enter to fire on it.
+const refreshInterval = 3 * time.Second
+
+// refreshTickMsg is the heartbeat that keeps an open TUI honest: a port that
+// starts or dies elsewhere must appear or disappear without a keypress.
+type refreshTickMsg struct{}
+
+func refreshTickCmd() tea.Cmd {
+	return tea.Tick(refreshInterval, func(time.Time) tea.Msg { return refreshTickMsg{} })
 }
 
 func scanDevPorts() ([]PortInfo, error) {
@@ -590,6 +608,7 @@ func newModel(ports []PortInfo, sortKey string) model {
 		textInput: ti,
 		spinner:   spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		sortKey:   sortKey,
+		lastScan:  time.Now(),
 	}
 }
 
@@ -726,9 +745,32 @@ func (m model) statusLine() string {
 	}
 	visible := m.visiblePorts()
 	if len(visible) == 0 {
-		return ""
+		return m.refreshBadge()
 	}
-	return faintStyle.Render(fmt.Sprintf("%d / %d", m.cursor+1, len(visible)))
+	return faintStyle.Render(fmt.Sprintf("%d / %d", m.cursor+1, len(visible))) + "   " + m.refreshBadge()
+}
+
+// refreshBadge reports the rescan state on the existing status line. Without it a
+// stale list looks exactly like a live one, and the whole point of the tick loop
+// is that the user can trust what the row says before pressing Enter.
+func (m model) refreshBadge() string {
+	switch {
+	case m.scanFailed:
+		return noticeStyle.Render("rescan failed")
+	case m.lastScan.IsZero():
+		return faintStyle.Render("scanning…")
+	default:
+		return faintStyle.Render("refreshed " + refreshAge(time.Since(m.lastScan)) + " ago")
+	}
+}
+
+// refreshAge renders the gap since the last adopted scan; sub-second reads "<1s"
+// so a healthy loop never looks frozen.
+func refreshAge(d time.Duration) string {
+	if d < time.Second {
+		return "<1s"
+	}
+	return humanDur(d)
 }
 
 func (m model) protectionLine() string {
@@ -800,6 +842,60 @@ func (m *model) clampCursor() {
 	}
 }
 
+// reselectIndex re-anchors the cursor after the rows moved underneath it. The
+// cursor is an index, so a rescan that inserts or drops a row silently shifts the
+// highlight onto a different socket — and Enter would then kill the wrong
+// process. want is the row that was selected before the refresh.
+func reselectIndex(ports []PortInfo, cursor int, want PortInfo) int {
+	if want.Port > 0 {
+		for i, p := range ports {
+			if p.Port != want.Port {
+				continue
+			}
+			// A port can be rebound to another process between scans; matching the
+			// PID keeps the highlight from following it to an unrelated owner.
+			if want.PID <= 0 || p.PID == want.PID {
+				return i
+			}
+		}
+	}
+	// That port is gone: stay where we were and let the bounds clamp win.
+	return max(0, min(cursor, len(ports)-1))
+}
+
+// applyScan installs a fresh scan while keeping the highlight on the port the
+// user was looking at.
+func (m *model) applyScan(ports []PortInfo) {
+	visible := m.visiblePorts()
+	want := PortInfo{}
+	if m.cursor >= 0 && m.cursor < len(visible) {
+		want = visible[m.cursor]
+	}
+	m.ports = ports
+	m.cursor = reselectIndex(m.visiblePorts(), m.cursor, want)
+}
+
+func (m *model) cycleSort() {
+	switch m.sortKey {
+	case "port":
+		m.sortKey = "pid"
+	case "pid":
+		m.sortKey = "name"
+	default:
+		m.sortKey = "port"
+	}
+	sortPorts(m.ports, m.sortKey)
+	m.status = "sorted by " + m.sortKey
+	m.clampCursor()
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
+
 func (m *model) cycleSort() {
 	switch m.sortKey {
 	case "port":
@@ -822,7 +918,7 @@ func onOff(on bool) string {
 }
 
 func (m model) Init() tea.Cmd {
-	return nil
+	return refreshTickCmd()
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -882,14 +978,39 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.status = msg.message
+		m.scanning = true
 		return m, scanPortsCmd(m.sortKey)
+	case refreshTickMsg:
+		// Re-arm before anything can bail out: the heartbeat has to survive a
+		// skipped beat.
+		cmd := refreshTickCmd()
+		if m.killing || m.mode == modeConfirm {
+			// A result landing mid-confirmation would swap the row under the
+			// dialog the user is about to answer, so this beat is skipped rather
+			// than deferred — the next one is only a few seconds away.
+			return m, cmd
+		}
+		if m.scanning {
+			// Never stack scans: a slower newer scan could otherwise be
+			// overwritten by an older one that finishes last.
+			return m, cmd
+		}
+		m.scanning = true
+		return m, tea.Batch(cmd, scanPortsCmd(m.sortKey))
 	case portsMsg:
+		m.scanning = false
 		if msg.err != nil {
-			m.status += " (rescan failed: " + msg.err.Error() + ")"
+			m.scanFailed = true
 			return m, nil
 		}
-		m.ports = msg.ports
-		m.clampCursor()
+		if m.killing || m.mode == modeConfirm {
+			// The confirm dialog's port and PID must still be the ones on screen
+			// when "y" arrives, so a refresh may not touch the list here.
+			return m, nil
+		}
+		m.applyScan(msg.ports)
+		m.scanFailed = false
+		m.lastScan = time.Now()
 		return m, nil
 	}
 

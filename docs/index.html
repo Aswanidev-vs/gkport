@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gkport — kill a dev port on Windows, not the operating system</title>
+<meta name="description" content="gkport lists every listening TCP socket on Windows with its owning PID, process and user, then kills the dev servers you point it at. Privileged ports, Windows service ports, system processes and SYSTEM-owned sockets are refused.">
+<meta name="color-scheme" content="dark light">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<!-- Bump ?v= on both styles.css and script.js in the same edit and keep the two numbers equal. Current: v=1 -->
+<link rel="stylesheet" href="styles.css?v=2">
+<script>
+/* Set the saved theme before first paint so a light-theme reload never flashes dark. */
+(function () {
+  var t = 'dark';
+  try { if (localStorage.getItem('gkport-theme') === 'light') t = 'light'; } catch (e) {}
+  document.documentElement.setAttribute('data-theme', t);
+})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="wrap topbar__in">
+    <a class="brand" href="#top">
+      <span class="brand__name">gkport</span>
+      <span class="brand__ver">v0.4.2</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#what">What it does</a>
+      <a href="#classifier">Classifier</a>
+      <a href="#commands">Commands</a>
+      <a href="#protection">Protection</a>
+      <a href="#install">Install</a>
+    </nav>
+    <div class="topbar__end">
+      <button class="iconbtn" id="theme-toggle" type="button" aria-pressed="false" aria-label="Switch to light theme">
+        <svg class="icon icon--sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M19.07 4.93l-1.41 1.41M6.34 17.66l-1.41 1.41"/></svg>
+        <svg class="icon icon--moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M20.5 14.3A8.5 8.5 0 0 1 9.7 3.5a8.5 8.5 0 1 0 10.8 10.8z"/></svg>
+      </button>
+      <a class="gh" href="https://github.com/Aswanidev-vs/gkport" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" id="top" aria-labelledby="hero-h">
+    <div class="wrap hero__grid">
+      <div class="hero__lead">
+        <h1 id="hero-h">Kill the port, not the operating system</h1>
+        <p class="hero__sub">gkport lists every listening TCP socket on Windows with its owning PID, process and user, then kills the dev servers you point it at. Privileged ports, Windows service ports, system processes and SYSTEM-owned sockets are refused — in the TUI and in the CLI.</p>
+      </div>
+      <div class="hero__side">
+        <div class="snippet">
+          <code>go install github.com/Aswanidev-vs/gkport@latest</code>
+          <button class="copy" type="button" data-copy="go install github.com/Aswanidev-vs/gkport@latest" aria-label="Copy the go install command">copy</button>
+        </div>
+        <a class="hero__link" href="#protection">Read the six refusal rules</a>
+        <ul class="specs">
+          <li>Windows</li>
+          <li>Go 1.24.2+</li>
+          <li>~4 MB binary</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="ledger-block">
+        <p class="ledger__title">
+          <span class="ledger__app">gkport <span class="ledger__ver">v0.4.2</span></span>
+          <span class="ledger__counts"><span class="c-accent">6 killable</span><span class="c-notice">3 protected</span></span>
+        </p>
+        <table class="ledger">
+          <caption class="sr-only">gkport socket table: every listening TCP port with its owning PID, process, user and gkport's verdict</caption>
+          <colgroup>
+            <col class="col-mark"><col class="col-port"><col class="col-pid"><col class="col-name"><col class="col-user"><col class="col-state">
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" class="ta-c"><span class="sr-only">Protected marker</span></th>
+              <th scope="col" class="ta-r is-sorted">PORT</th>
+              <th scope="col" class="ta-r">PID</th>
+              <th scope="col">PROCESS</th>
+              <th scope="col">USER</th>
+              <th scope="col" class="ta-r">STATE</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="row row--denied">
+              <td class="mark"><span aria-hidden="true">⚠</span><span class="sr-only">protected</span></td>
+              <td class="ta-r cell-port">135</td>
+              <td class="ta-r cell-pid">2148</td>
+              <td class="cell-name">svchost.exe</td>
+              <td class="cell-user">NT AUTHORITY\SYSTEM</td>
+              <td class="ta-r cell-state">DENIED</td>
+            </tr>
+            <tr class="row row--denied row--cursor">
+              <td class="mark"><span aria-hidden="true">&gt;</span><span class="sr-only">selected</span></td>
+              <td class="ta-r cell-port">445</td>
+              <td class="ta-r cell-pid">4</td>
+              <td class="cell-name">System</td>
+              <td class="cell-user">NT AUTHORITY\SYSTEM</td>
+              <td class="ta-r cell-state">DENIED</td>
+            </tr>
+            <tr class="row row--denied">
+              <td class="mark"><span aria-hidden="true">⚠</span><span class="sr-only">protected</span></td>
+              <td class="ta-r cell-port">1900</td>
+              <td class="ta-r cell-pid">3692</td>
+              <td class="cell-name">svchost.exe</td>
+              <td class="cell-user">NT AUTHORITY\LOCAL SERVICE</td>
+              <td class="ta-r cell-state">DENIED</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">3000</td>
+              <td class="ta-r cell-pid">14512</td>
+              <td class="cell-name">node.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">3001</td>
+              <td class="ta-r cell-pid">14880</td>
+              <td class="cell-name">node.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">5173</td>
+              <td class="ta-r cell-pid">9200</td>
+              <td class="cell-name">node.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">8787</td>
+              <td class="ta-r cell-pid">6504</td>
+              <td class="cell-name">code.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">49670</td>
+              <td class="ta-r cell-pid">7104</td>
+              <td class="cell-name">ChatGPT.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+            <tr class="row">
+              <td class="mark"></td>
+              <td class="ta-r cell-port">50312</td>
+              <td class="ta-r cell-pid">9844</td>
+              <td class="cell-name">python.exe</td>
+              <td class="cell-user">DESKTOP\dev</td>
+              <td class="ta-r cell-state">LISTEN</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="ledger__notice">Port 445 is protected — SMB file sharing</p>
+        <div class="ledger__foot">
+          <p class="ledger__pos">2 / 9</p>
+          <p class="ledger__hints"><kbd>↑↓</kbd> move <kbd>↵</kbd> kill <kbd>/</kbd> filter <kbd>a</kbd> port <kbd>p</kbd> path <kbd>i</kbd> info <kbd>s</kbd> sort <kbd>q</kbd> quit</p>
+        </div>
+        <p class="ledger__legend">Every row is a listening socket. <span class="c-notice">DENIED</span> means gkport refuses to kill it, and the reason is printed on the line above. The list is sorted by port, which is why PORT is the bright column.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" aria-label="gkport at a glance">
+    <div class="wrap band__in">
+      <div class="band__cell">
+        <span class="band__fig">all</span>
+        <span class="band__cap">listening TCP sockets scanned, not a preset list</span>
+      </div>
+      <div class="band__cell">
+        <span class="band__fig">6</span>
+        <span class="band__cap">protection rules, checked in order, first match wins</span>
+      </div>
+      <div class="band__cell">
+        <span class="band__fig">13</span>
+        <span class="band__cap">dev ports in the <code>--kill-all</code> target set</span>
+      </div>
+      <div class="band__cell">
+        <span class="band__fig">~4 MB</span>
+        <span class="band__cap">stripped binary, no runtime dependencies</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="sect" id="what" aria-labelledby="what-h">
+    <div class="wrap">
+      <header class="shead">
+        <h2 id="what-h">What it does</h2>
+        <span class="shead__meta">one scan, one classifier, two interfaces</span>
+      </header>
+      <dl class="kv">
+        <div class="kv__row">
+          <dt class="kv__key">scan</dt>
+          <dd class="kv__what">Reads every LISTENING TCP socket on the machine, not a preset list. Dual-stack servers are de-duplicated by port, so IPv4 and IPv6 appear once.</dd>
+          <dd class="kv__meta">gopsutil/net</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">protectReason()</dt>
+          <dd class="kv__what">Runs the same refusal checks before every kill, so the TUI, <code>--kill</code>, ranges, <code>--kill-name</code> and <code>--kill-all</code> cannot disagree.</dd>
+          <dd class="kv__meta">one classifier</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">tui</dt>
+          <dd class="kv__what">A table sized to your terminal: arrows or <code>j</code>/<code>k</code>, mouse wheel, a live filter over port, process, command and user, sort cycled with <code>s</code>.</dd>
+          <dd class="kv__meta">Bubble Tea</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">--kill</dt>
+          <dd class="kv__what">One port, an inclusive range, an exact process name, or the 13 dev ports. Every mode asks for confirmation unless you pass <code>-y</code>.</dd>
+          <dd class="kv__meta">proc.Kill()</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">--dry-run</dt>
+          <dd class="kv__what">Prints the exact kill plan, including the ports it would refuse, and kills nothing. Exits <code>0</code>, so it is safe in a pipeline.</dd>
+          <dd class="kv__meta">exit 0</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">--json --csv</dt>
+          <dd class="kv__what">The full listing with the <code>protected</code> flag and <code>protect_reason</code>, for scripts and status bars.</dd>
+          <dd class="kv__meta">stdout</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">fail-safe</dt>
+          <dd class="kv__what">A port whose owner cannot be verified is treated as protected. It is never killed on a guess, and a skip prints its reason instead of hiding it.</dd>
+          <dd class="kv__meta">never fail open</dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">elevated</dt>
+          <dd class="kv__what">Run as Administrator and session-0 service owners resolve to their real process name instead of being blocked as unreadable.</dd>
+          <dd class="kv__meta">not required</dd>
+        </div>
+      </dl>
+      <p class="sect__note">Windows-only process info: gopsutil first, then <code>taskkill /F</code> as the fallback. The TUI rescans after a kill and waits for Windows to release the socket, so a dead owner never lingers as <code>(unknown)</code>.</p>
+    </div>
+  </section>
+
+  <section class="sect" id="classifier" aria-labelledby="classifier-h">
+    <div class="wrap">
+      <header class="shead">
+        <h2 id="classifier-h">Is this port safe to kill?</h2>
+        <span class="shead__meta">rules 1–6, in the order the code runs them</span>
+      </header>
+      <div class="cgrid">
+        <div class="cgrid__form">
+          <form class="cform" id="classifier" novalidate>
+            <div class="cform__fields">
+              <label class="field" for="c-port">
+                <span class="field__label">Port</span>
+                <input id="c-port" name="port" type="number" inputmode="numeric" min="1" max="65535" step="1" value="3000" required>
+              </label>
+              <label class="field" for="c-pid">
+                <span class="field__label">Owner PID</span>
+                <input id="c-pid" name="pid" type="number" inputmode="numeric" min="0" step="1" value="14512" aria-describedby="pid-hint">
+              </label>
+              <label class="field" for="c-name">
+                <span class="field__label">Process name</span>
+                <input id="c-name" name="name" type="text" value="node.exe" autocapitalize="off" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field" for="c-user">
+                <span class="field__label">Owner account</span>
+                <input id="c-user" name="user" type="text" value="DESKTOP\dev" autocapitalize="off" autocomplete="off" spellcheck="false">
+              </label>
+            </div>
+            <p class="field__hint" id="pid-hint">Owner PID is what gkport reads from the socket table. Leave it empty to see rule 1: an owner Windows will not show is never killed.</p>
+            <p class="cform__error" id="c-error" role="status" aria-live="polite"></p>
+            <div class="cform__actions">
+              <button class="btn btn--primary" type="submit">Check this port</button>
+              <button class="btn" type="button" id="c-reset">Reset to a dev server</button>
+            </div>
+            <p class="cform__presets-label" id="presets-h">Try</p>
+            <div class="presets" role="group" aria-labelledby="presets-h">
+              <button class="preset" type="button" data-port="3000" data-pid="14512" data-name="node.exe" data-user="DESKTOP\dev"><span class="preset__val">3000</span><span class="preset__lab">dev server</span></button>
+              <button class="preset" type="button" data-port="445" data-pid="4" data-name="System" data-user="NT AUTHORITY\SYSTEM"><span class="preset__val">445</span><span class="preset__lab">SMB</span></button>
+              <button class="preset" type="button" data-port="135" data-pid="2148" data-name="svchost.exe" data-user="NT AUTHORITY\SYSTEM"><span class="preset__val">135</span><span class="preset__lab">RPC</span></button>
+              <button class="preset" type="button" data-port="49670" data-pid="" data-name="" data-user=""><span class="preset__val">49670</span><span class="preset__lab">no owner PID</span></button>
+            </div>
+            <p class="cform__note">The second check in <code>protectReason()</code> — owner is gkport or the shell that launched it — is not testable here, because this page cannot know those PIDs. It is skipped out loud, not silently.</p>
+            <noscript><p class="cform__note">This classifier needs JavaScript. The six rules are listed in order under <a href="#protection">Protection</a>.</p></noscript>
+          </form>
+        </div>
+        <div class="cgrid__verdict">
+          <div class="verdict" id="verdict">
+            <div class="verdict__row">
+              <span class="verdict__mark" id="v-mark" aria-hidden="true"></span>
+              <span class="verdict__port" id="v-port">3000</span>
+              <span class="verdict__pid" id="v-pid">14512</span>
+              <span class="verdict__proc" id="v-proc">node.exe</span>
+              <span class="verdict__user" id="v-user">DESKTOP\dev</span>
+              <span class="verdict__state" id="v-state">KILLABLE</span>
+            </div>
+            <p class="verdict__rule" id="v-rule">passes rules 1–6</p>
+            <p class="verdict__why" id="v-why">Nothing matched. The port is yours to kill.</p>
+            <p class="verdict__raw"><span class="verdict__raw-lab">protect_reason</span> <code id="v-raw">""</code></p>
+          </div>
+          <ol class="order" aria-label="The six rules the verdict comes from">
+            <li><span class="order__n">1</span>owner PID not visible</li>
+            <li><span class="order__n">2</span>port below 1024</li>
+            <li><span class="order__n">3</span>known Windows service port</li>
+            <li><span class="order__n">4</span>process name blank</li>
+            <li><span class="order__n">5</span>system process name</li>
+            <li><span class="order__n">6</span>system account</li>
+          </ol>
+          <p class="order__foot">First match supplies the reason and stops the check. Anything that reaches the end is killable.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sect" id="commands" aria-labelledby="commands-h">
+    <div class="wrap">
+      <header class="shead">
+        <h2 id="commands-h">Commands</h2>
+        <span class="shead__meta">13 commands, each one copyable</span>
+      </header>
+
+      <h3 class="group">Kill</h3>
+      <dl class="kv kv--cmd">
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --kill 3000</dt>
+          <dd class="kv__what">Kill one listening port after a confirmation prompt.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --kill 3000" aria-label="Copy gkport.exe --kill 3000">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --kill 3000 -y</dt>
+          <dd class="kv__what">Same, without the prompt, for scripts.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --kill 3000 -y" aria-label="Copy gkport.exe --kill 3000 -y">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --kill 3000-3010</dt>
+          <dd class="kv__what">An inclusive range. Protected ports inside it are skipped and reported.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --kill 3000-3010" aria-label="Copy gkport.exe --kill 3000-3010">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --kill-name node.exe</dt>
+          <dd class="kv__what">Every port owned by that exact process name, case-insensitive, never a partial match.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --kill-name node.exe" aria-label="Copy gkport.exe --kill-name node.exe">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --kill-all</dt>
+          <dd class="kv__what">The 13 common dev ports only, filtered out of a full scan.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --kill-all" aria-label="Copy gkport.exe --kill-all">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --dry-run --kill-all</dt>
+          <dd class="kv__what">Print the plan and every refusal, kill nothing, exit 0.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --dry-run --kill-all" aria-label="Copy gkport.exe --dry-run --kill-all">copy</button></dd>
+        </div>
+      </dl>
+
+      <h3 class="group">Inspect</h3>
+      <dl class="kv kv--cmd">
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe</dt>
+          <dd class="kv__what">List every listening port and open the interactive TUI.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe" aria-label="Copy gkport.exe">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --json --sort pid</dt>
+          <dd class="kv__what">The full listing as JSON, including <code>protected</code> and <code>protect_reason</code>.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --json --sort pid" aria-label="Copy gkport.exe --json --sort pid">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --csv --sort name</dt>
+          <dd class="kv__what">The full listing as CSV, with a header row.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --csv --sort name" aria-label="Copy gkport.exe --csv --sort name">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --sort=pid</dt>
+          <dd class="kv__what">Sort any listing by <code>port</code> (default), <code>pid</code> or <code>name</code>.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --sort=pid" aria-label="Copy gkport.exe --sort=pid">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --version</dt>
+          <dd class="kv__what">Print the build version. A plain <code>go build</code> reports <code>dev</code>.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --version" aria-label="Copy gkport.exe --version">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --help</dt>
+          <dd class="kv__what">Show the flags and the build version.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --help" aria-label="Copy gkport.exe --help">copy</button></dd>
+        </div>
+        <div class="kv__row">
+          <dt class="kv__key">gkport.exe --interactive</dt>
+          <dd class="kv__what">Accepted for backwards compatibility. The TUI is already the default.</dd>
+          <dd class="kv__act"><button class="copy" type="button" data-copy="gkport.exe --interactive" aria-label="Copy gkport.exe --interactive">copy</button></dd>
+        </div>
+      </dl>
+      <p class="sect__note">Exit codes: <code>0</code> on success, including a dry run. <code>1</code> for an invalid port or range, a port that is not listening, a protected port, a failed kill, or an invalid flag value. <code>--yes</code> is the long form of <code>-y</code>.</p>
+    </div>
+  </section>
+
+  <section class="sect" id="protection" aria-labelledby="protection-h">
+    <div class="wrap">
+      <header class="shead">
+        <h2 id="protection-h">Six rules, in this order</h2>
+        <span class="shead__meta">first match wins, and the answer is refuse</span>
+      </header>
+      <p class="sect__lede">gkport refuses to kill a port it cannot prove is yours. Every check below runs before the kill and supplies the reason printed on the skipped port. Running as Administrator resolves rule 1, which is why an elevated shell shows the real owner of a service port instead of blocking it as unknown.</p>
+
+      <ol class="rules">
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">1</span>
+          <div class="rule__body">
+            <p class="rule__cond">No visible owner PID</p>
+            <p class="rule__why">Windows hides session-0 service processes from a non-elevated run, so the owning process cannot be verified at all.</p>
+            <p class="rule__reason"><code>owner PID is not visible (run as Administrator for details)</code></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+        <li class="rule rule--na">
+          <span class="rule__n" aria-hidden="true">1b</span>
+          <div class="rule__body">
+            <p class="rule__cond">Owner is gkport or the shell that launched it</p>
+            <p class="rule__why">Never terminate the tool that is running, and never the terminal it was started from. This page cannot read those two PIDs, so the check is marked here instead of being left out.</p>
+            <p class="rule__reason"><code>it belongs to gkport or the shell that launched it</code></p>
+          </div>
+          <span class="rule__out rule__out--na">N/A HERE</span>
+        </li>
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">2</span>
+          <div class="rule__body">
+            <p class="rule__cond">Port below 1024</p>
+            <p class="rule__why">The privileged range is reserved for the operating system.</p>
+            <p class="rule__reason"><code>port 135 is a privileged port reserved for OS services</code></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">3</span>
+          <div class="rule__body">
+            <p class="rule__cond">A known Windows service port</p>
+            <p class="rule__why">Seventeen ports that carry RPC, networking, discovery or remote access. Killing one breaks something that will not restart cleanly.</p>
+            <p class="rule__reason"><code>SMB file sharing</code> <span class="rule__for">for port 445</span></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">4</span>
+          <div class="rule__body">
+            <p class="rule__cond">The process name is blank</p>
+            <p class="rule__why">A blank name means the owner runs as a Windows service and is not readable without Administrator rights, so it cannot be proven safe.</p>
+            <p class="rule__reason"><code>the owning process runs as a Windows service and is not readable without Administrator rights</code></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">5</span>
+          <div class="rule__body">
+            <p class="rule__cond">A system process name</p>
+            <p class="rule__why">Seventeen Windows process names, matched case-insensitively: <code>System</code>, <code>smss.exe</code>, <code>csrss.exe</code>, <code>services.exe</code>, <code>lsass.exe</code>, <code>svchost.exe</code>, <code>dwm.exe</code> and the rest.</p>
+            <p class="rule__reason"><code>Windows service host</code> <span class="rule__for">for svchost.exe</span></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+        <li class="rule">
+          <span class="rule__n" aria-hidden="true">6</span>
+          <div class="rule__body">
+            <p class="rule__cond">A system account owns it</p>
+            <p class="rule__why">SYSTEM, LOCAL SERVICE, NETWORK SERVICE or <code>root</code>, matched by name or by raw SID when Windows will not resolve the name.</p>
+            <p class="rule__reason"><code>it is owned by the SYSTEM account</code></p>
+          </div>
+          <span class="rule__out">DENIED</span>
+        </li>
+      </ol>
+      <p class="rules__pass"><span class="rules__pass-key" aria-hidden="true">—</span> Nothing matched, so the port is <span class="c-accent">KILLABLE</span>. Every skip is printed with its reason; none is silent.</p>
+
+      <details class="raw">
+        <summary>The exact lists, read from <code>main.go</code></summary>
+        <div class="raw__cols">
+          <div class="raw__col">
+            <p class="raw__head">protectedPorts <span>17</span></p>
+            <dl class="kv kv--raw">
+              <div class="kv__row"><dt class="kv__key">135</dt><dd class="kv__what">Windows RPC endpoint mapper</dd></div>
+              <div class="kv__row"><dt class="kv__key">137</dt><dd class="kv__what">NetBIOS name service</dd></div>
+              <div class="kv__row"><dt class="kv__key">138</dt><dd class="kv__what">NetBIOS datagram service</dd></div>
+              <div class="kv__row"><dt class="kv__key">139</dt><dd class="kv__what">NetBIOS session service</dd></div>
+              <div class="kv__row"><dt class="kv__key">445</dt><dd class="kv__what">SMB file sharing</dd></div>
+              <div class="kv__row"><dt class="kv__key">593</dt><dd class="kv__what">RPC over HTTP</dd></div>
+              <div class="kv__row"><dt class="kv__key">1900</dt><dd class="kv__what">SSDP/UPnP discovery</dd></div>
+              <div class="kv__row"><dt class="kv__key">2869</dt><dd class="kv__what">Windows ICS / UPnP host</dd></div>
+              <div class="kv__row"><dt class="kv__key">3389</dt><dd class="kv__what">Remote Desktop (RDP)</dd></div>
+              <div class="kv__row"><dt class="kv__key">3702</dt><dd class="kv__what">WS-Discovery</dd></div>
+              <div class="kv__row"><dt class="kv__key">5040</dt><dd class="kv__what">Windows Connected Devices Platform</dd></div>
+              <div class="kv__row"><dt class="kv__key">5353</dt><dd class="kv__what">mDNS responder</dd></div>
+              <div class="kv__row"><dt class="kv__key">5355</dt><dd class="kv__what">LLMNR responder</dd></div>
+              <div class="kv__row"><dt class="kv__key">5357</dt><dd class="kv__what">WSDAPI (HTTP.sys)</dd></div>
+              <div class="kv__row"><dt class="kv__key">5985</dt><dd class="kv__what">WinRM over HTTP</dd></div>
+              <div class="kv__row"><dt class="kv__key">5986</dt><dd class="kv__what">WinRM over HTTPS</dd></div>
+              <div class="kv__row"><dt class="kv__key">7680</dt><dd class="kv__what">Windows Delivery Optimization</dd></div>
+            </dl>
+          </div>
+          <div class="raw__col">
+            <p class="raw__head">systemProcessNames <span>17</span></p>
+            <dl class="kv kv--raw">
+              <div class="kv__row"><dt class="kv__key">System</dt><dd class="kv__what">Windows kernel</dd></div>
+              <div class="kv__row"><dt class="kv__key">System Idle Process</dt><dd class="kv__what">Windows idle process</dd></div>
+              <div class="kv__row"><dt class="kv__key">Registry</dt><dd class="kv__what">Windows registry</dd></div>
+              <div class="kv__row"><dt class="kv__key">Memory Compression</dt><dd class="kv__what">Windows memory manager</dd></div>
+              <div class="kv__row"><dt class="kv__key">smss.exe</dt><dd class="kv__what">Windows session manager</dd></div>
+              <div class="kv__row"><dt class="kv__key">csrss.exe</dt><dd class="kv__what">Windows client/server runtime</dd></div>
+              <div class="kv__row"><dt class="kv__key">wininit.exe</dt><dd class="kv__what">Windows start-up</dd></div>
+              <div class="kv__row"><dt class="kv__key">winlogon.exe</dt><dd class="kv__what">Windows logon</dd></div>
+              <div class="kv__row"><dt class="kv__key">services.exe</dt><dd class="kv__what">Windows service control manager</dd></div>
+              <div class="kv__row"><dt class="kv__key">lsass.exe</dt><dd class="kv__what">Windows local security authority</dd></div>
+              <div class="kv__row"><dt class="kv__key">svchost.exe</dt><dd class="kv__what">Windows service host</dd></div>
+              <div class="kv__row"><dt class="kv__key">fontdrvhost.exe</dt><dd class="kv__what">Windows font driver host</dd></div>
+              <div class="kv__row"><dt class="kv__key">dwm.exe</dt><dd class="kv__what">Windows desktop window manager</dd></div>
+              <div class="kv__row"><dt class="kv__key">spoolsv.exe</dt><dd class="kv__what">Windows print spooler</dd></div>
+              <div class="kv__row"><dt class="kv__key">audiodg.exe</dt><dd class="kv__what">Windows audio device graph</dd></div>
+              <div class="kv__row"><dt class="kv__key">MsMpEng.exe</dt><dd class="kv__what">Windows Defender</dd></div>
+              <div class="kv__row"><dt class="kv__key">NisSrv.exe</dt><dd class="kv__what">Windows Defender network inspection</dd></div>
+            </dl>
+          </div>
+          <div class="raw__col">
+            <p class="raw__head">systemUsers <span>10</span></p>
+            <dl class="kv kv--raw">
+              <div class="kv__row"><dt class="kv__key">system</dt><dd class="kv__what">SYSTEM</dd></div>
+              <div class="kv__row"><dt class="kv__key">nt authority\system</dt><dd class="kv__what">SYSTEM</dd></div>
+              <div class="kv__row"><dt class="kv__key">s-1-5-18</dt><dd class="kv__what">SYSTEM</dd></div>
+              <div class="kv__row"><dt class="kv__key">local service</dt><dd class="kv__what">LOCAL SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">nt authority\local service</dt><dd class="kv__what">LOCAL SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">s-1-5-19</dt><dd class="kv__what">LOCAL SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">network service</dt><dd class="kv__what">NETWORK SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">nt authority\network service</dt><dd class="kv__what">NETWORK SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">s-1-5-20</dt><dd class="kv__what">NETWORK SERVICE</dd></div>
+              <div class="kv__row"><dt class="kv__key">root</dt><dd class="kv__what">root</dd></div>
+            </dl>
+          </div>
+        </div>
+      </details>
+
+      <h3 class="group">The --kill-all target set</h3>
+      <p class="devset"><code>3000, 3001, 3002, 4000, 5000, 5001, 8000, 5173, 8001, 8080, 8081, 9000, 9090</code></p>
+      <p class="sect__note"><code>--kill-all</code> scans every listening port and then filters down to this set, so it cannot touch a port outside it even when that port is unprotected. Protected entries are skipped, and each skip prints its reason.</p>
+    </div>
+  </section>
+
+  <section class="sect" id="install" aria-labelledby="install-h">
+    <div class="wrap">
+      <header class="shead">
+        <h2 id="install-h">Install</h2>
+        <span class="shead__meta">3 ways, one binary</span>
+      </header>
+      <ol class="steps">
+        <li class="step">
+          <span class="step__n" aria-hidden="true">1</span>
+          <div class="step__body">
+            <h3 class="step__h">Go install, recommended</h3>
+            <div class="snippet">
+              <code>go install github.com/Aswanidev-vs/gkport@latest</code>
+              <button class="copy" type="button" data-copy="go install github.com/Aswanidev-vs/gkport@latest" aria-label="Copy the go install command">copy</button>
+            </div>
+            <p class="step__note">Installs <code>gkport</code> into <code>%GOPATH%\bin</code>, which is on your <code>PATH</code> by default. Requires Go 1.24.2+, the version <code>go.mod</code> is pinned to.</p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step__n" aria-hidden="true">2</span>
+          <div class="step__body">
+            <h3 class="step__h">Prebuilt binary</h3>
+            <div class="snippet">
+              <code>Get-FileHash .\gkport-windows-amd64.exe -Algorithm SHA256</code>
+              <button class="copy" type="button" data-copy="Get-FileHash .\gkport-windows-amd64.exe -Algorithm SHA256" aria-label="Copy the Get-FileHash verification command">copy</button>
+            </div>
+            <p class="step__note">Take <code>gkport-windows-amd64.exe</code>, <code>gkport-windows-arm64.exe</code>, or the rolling <code>gkport.exe</code> from the latest release, then compare the hash against the matching line in <code>SHA256SUMS.txt</code>.</p>
+            <p class="step__links"><a href="https://github.com/Aswanidev-vs/gkport/releases/latest" rel="noopener">Latest release</a> <a href="https://github.com/Aswanidev-vs/gkport/releases/tag/latest" rel="noopener">Permanent gkport.exe link</a></p>
+          </div>
+        </li>
+        <li class="step">
+          <span class="step__n" aria-hidden="true">3</span>
+          <div class="step__body">
+            <h3 class="step__h">From source</h3>
+            <div class="snippet">
+              <code>git clone https://github.com/Aswanidev-vs/gkport.git &amp;&amp; cd gkport &amp;&amp; go mod tidy &amp;&amp; go build -o gkport.exe</code>
+              <button class="copy" type="button" data-copy="git clone https://github.com/Aswanidev-vs/gkport.git && cd gkport && go mod tidy && go build -o gkport.exe" aria-label="Copy the build-from-source commands">copy</button>
+            </div>
+            <div class="snippet">
+              <code>go build -trimpath -ldflags "-s -w -X main.version=v0.4.2" -o gkport.exe .</code>
+              <button class="copy" type="button" data-copy="go build -trimpath -ldflags &quot;-s -w -X main.version=v0.4.2&quot; -o gkport.exe ." aria-label="Copy the stripped release build command">copy</button>
+            </div>
+            <p class="step__note">The second line produces a stripped binary like the releases. <code>main.version</code> is what <code>gkport --help</code> and the TUI header report; a plain <code>go build</code> leaves it as <code>dev</code>.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot__in">
+    <p class="foot__id"><span class="foot__name">gkport</span> <span class="foot__ver">v0.4.2</span> · MIT License</p>
+    <p class="foot__stack">Built with Bubble Tea and gopsutil. Windows-only process info: gopsutil first, <code>taskkill /F</code> as the fallback.</p>
+    <p class="foot__link"><a href="https://github.com/Aswanidev-vs/gkport" rel="noopener">github.com/Aswanidev-vs/gkport</a></p>
+  </div>
+</footer>
+
+<p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
+
+<script src="script.js?v=2" defer></script>
+</body>
+</html>

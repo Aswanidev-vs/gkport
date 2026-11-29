@@ -117,8 +117,8 @@ Both kill modes print a tab-separated table first, then one line per port:
 $ gkport.exe --kill-all -y
 Developer Ports (LISTENING):
 Port    PID     Cmdline                  User
-3000    9156    node ...node_modules\.bin\vite    BEASTGAMER\LENOVO
-5173    14512   node ...node_modules\.bin\vite    BEASTGAMER\LENOVO
+3000    9156    node ...node_modules\.bin\vite    DESKTOP\dev
+5173    14512   node ...node_modules\.bin\vite    DESKTOP\dev
 Killed PID 9156 (port 3000)
 Killed PID 14512 (port 5173)
 ```
@@ -156,8 +156,8 @@ $ echo $?
 ```console
 $ gkport.exe --dry-run --kill 3000-3003
 Port    PID     Cmdline                          User
-3000    9156    node ...vite                     BEASTGAMER\LENOVO
-3002    9157    node ...esbuild                  BEASTGAMER\LENOVO
+3000    9156    node ...vite                     DESKTOP\dev
+3002    9157    node ...esbuild                  DESKTOP\dev
 [dry-run] Would kill PID 9156 (port 3000)
 [dry-run] Would kill PID 9157 (port 3002)
 ```
@@ -222,11 +222,11 @@ gkport v0.4.2                                           18 killable   13 protect
     PORT    PID  PROCESS               USER
     135   2148  svchost.exe           NT AUTHORITY\SYSTEM
 ⚠   445      4  System                NT AUTHORITY\SYSTEM
->  3000  14512  node.exe              BEASTGAMER\LENOVO
-    5173   9200  node.exe              BEASTGAMER\LENOVO
-    8787   6504  code.exe              BEASTGAMER\LENOVO
-   49670   7104  ChatGPT.exe           BEASTGAMER\LENOVO
-   50312   9844  python.exe            BEASTGAMER\LENOVO
+>  3000  14512  node.exe              DESKTOP\dev
+    5173   9200  node.exe              DESKTOP\dev
+    8787   6504  code.exe              DESKTOP\dev
+   49670   7104  ChatGPT.exe           DESKTOP\dev
+   50312   9844  python.exe            DESKTOP\dev
 
 Port 445 is protected — SMB file sharing
 ────────────────────────────────────────────────────────────────────────────────
@@ -251,14 +251,14 @@ The mouse wheel scrolls.
 Pressing `p` appends the owning command line to each row:
 
 ```
->  3000  14512  node.exe              BEASTGAMER\LENOVO  node C:\dev\my-app\node_modules\.bin\vite
+>  3000  14512  node.exe              DESKTOP\dev  node C:\dev\my-app\node_modules\.bin\vite
 ```
 
 Pressing `i` appends process details — uptime, resident memory, and CPU%
 (since process start):
 
 ```
->  3000  14512  node.exe              BEASTGAMER\LENOVO  up 2h, 312.4MB, 4.2% cpu
+>  3000  14512  node.exe              DESKTOP\dev  up 2h, 312.4MB, 4.2% cpu
 ```
 
 If the terminal is smaller than 40x10, gkport shows a resize notice instead of
@@ -329,7 +329,8 @@ Killed PID 14512 (port 5173)
 - **Admin rights** reveal service-owned ports; without them those ports are
   treated as protected (fail-safe, never fail-open)
 - **Safe by default**: every kill asks for confirmation unless you pass `-y`
-- **Real-time**: the TUI rescans automatically after each kill, and waits for
+- **Real-time**: the TUI rescans every few seconds while it is open (and again
+  right after each kill), keeping the highlight on the same port; it waits for
   Windows to release the killed socket first — so you never see a dead owner
   linger in the list as `(unknown)`
 - **Windows-only** process info (gopsutil + `taskkill` fallback)
