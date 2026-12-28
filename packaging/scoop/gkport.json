@@ -1,0 +1,17 @@
+{
+  "version": "0.5.0",
+  "description": "Discover and kill dev server ports on Windows",
+  "homepage": "https://github.com/Aswanidev-vs/gkport",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Aswanidev-vs/gkport/releases/download/latest/gkport-windows-amd64.exe",
+      "hash": "sha256"
+    },
+    "arm64": {
+      "url": "https://github.com/Aswanidev-vs/gkport/releases/download/latest/gkport-windows-arm64.exe",
+      "hash": "sha256"
+    }
+  },
+  "bin": "gkport.exe"
+}

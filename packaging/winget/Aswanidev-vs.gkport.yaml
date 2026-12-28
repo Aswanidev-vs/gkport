@@ -1,0 +1,16 @@
+PackageIdentifier: Aswanidev-vs.gkport
+PackageVersion: 0.5.0
+PackageName: gkport
+Publisher: Aswanidev-vs
+License: MIT
+ShortDescription: Discover and kill dev server ports on Windows
+InstallerType: portable
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/Aswanidev-vs/gkport/releases/download/latest/gkport-windows-amd64.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+  - Architecture: arm64
+    InstallerUrl: https://github.com/Aswanidev-vs/gkport/releases/download/latest/gkport-windows-arm64.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+ManifestType: singleton
+ManifestVersion: 1.6.0

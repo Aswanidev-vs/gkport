@@ -147,8 +147,20 @@ func TestCycleSort(t *testing.T) {
 		t.Errorf("after second cycle: sortKey = %q, want name", m.sortKey)
 	}
 	m.cycleSort()
+	if m.sortKey != "cpu" {
+		t.Errorf("after third cycle: sortKey = %q, want cpu", m.sortKey)
+	}
+	m.cycleSort()
+	if m.sortKey != "mem" {
+		t.Errorf("after fourth cycle: sortKey = %q, want mem", m.sortKey)
+	}
+	m.cycleSort()
+	if m.sortKey != "uptime" {
+		t.Errorf("after fifth cycle: sortKey = %q, want uptime", m.sortKey)
+	}
+	m.cycleSort()
 	if m.sortKey != "port" {
-		t.Errorf("after third cycle: sortKey = %q, want port", m.sortKey)
+		t.Errorf("after sixth cycle: sortKey = %q, want port", m.sortKey)
 	}
 }
 

@@ -98,6 +98,15 @@ A plain `go build` leaves it as `dev`.
 | `gkport.exe --csv` | Print the full port list as CSV and exit |
 | `gkport.exe --sort=pid` | Sort any listing by `port` (default), `pid`, or `name` |
 | `gkport.exe --version` | Print the build version |
+| `gkport.exe --list` / `-l` | List listening ports and exit (non-TTY friendly) |
+| `gkport.exe --protocol tcp\|udp\|all` | Socket type to scan (default tcp) |
+| `gkport.exe --filter-cwd` | Keep only processes whose cwd or executable is in this project |
+| `gkport.exe --pid 1234` | Kill a single process by PID |
+| `gkport.exe --tree` | Terminate the process and its children |
+| `gkport.exe --force` | Skip graceful termination and force kill immediately |
+| `gkport.exe --wait 8000 --timeout 30` | Block until port 8000 frees (exit 3 on timeout) |
+| `gkport.exe --doctor` | Print elevation, config and scan diagnostics |
+| `gkport.exe --undo` | Relaunch the most recently killed process |
 | `gkport.exe --help` | Show help and the build version |
 | `gkport.exe --interactive` | Accepted for backwards compatibility — the TUI is already the default |
 
@@ -217,7 +226,7 @@ port,pid,name,user,protected,reason
 Run `gkport.exe` (or `gkport.exe --interactive`).
 
 ```
-gkport v0.4.2                                           18 killable   13 protected
+gkport v0.5.0                                           18 killable   13 protected
 ────────────────────────────────────────────────────────────────────────────────
     PORT    PID  PROCESS               USER
     135   2148  svchost.exe           NT AUTHORITY\SYSTEM
@@ -272,11 +281,17 @@ a garbled screen.
 | Mouse wheel | Scroll the list |
 | `g`/`Home`, `G`/`End` | Jump to the top / bottom of the list |
 | `PageUp`/`PageDown` | Move by a screenful |
-| `Enter` | Select the port and ask for confirmation |
+| `Space` | Mark the highlighted row for a batch kill |
+| `Ctrl+A` | Mark every killable row |
+| `Esc` | Clear marks (or the active filter) |
+| `r` | Rescan and redraw now |
+| `Enter` | Kill marked rows, or the highlighted one |
 | `y` | Confirm the kill (any other key cancels) |
 | `/` | Live filter by port, name, command, or user |
 | `a` | Enter a custom port number |
 | `p` | Toggle the command-line column |
+| `c` | Toggle the working-directory column |
+| `b` | Toggle the bind-address column |
 | `i` | Toggle process details (uptime, memory, CPU%) |
 | `s` | Cycle sort order: port → pid → name |
 | `q` or `Ctrl+C` | Quit (`Ctrl+C` works from every mode) |
