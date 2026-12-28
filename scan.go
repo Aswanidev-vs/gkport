@@ -352,7 +352,8 @@ func listeningSocket(proto string, conn net.ConnectionStat) bool {
 		return conn.Status == "LISTEN"
 	}
 	// Unconnected UDP sockets are the ones bound to a local port.
-	return conn.Raddr.IP == "" && conn.Raddr.Port == 0
+	// On Linux gopsutil reports remote IP as "0.0.0.0" or "::" with port 0.
+	return conn.Raddr.Port == 0 && (conn.Raddr.IP == "" || conn.Raddr.IP == "0.0.0.0" || conn.Raddr.IP == "::")
 }
 
 func scanListeningPortsWith(protocol string) ([]PortInfo, error) {

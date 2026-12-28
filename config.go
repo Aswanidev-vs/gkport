@@ -305,7 +305,7 @@ func matchProcess(info PortInfo, pattern string) bool {
 	if want == "" {
 		return false
 	}
-	if base := strings.ToLower(filepath.Base(want)); base != "" {
+	if base := strings.ToLower(processBase(want)); base != "" {
 		want = strings.TrimSuffix(base, ".exe")
 	}
 	for _, cand := range []string{info.Name, info.Exe} {
@@ -314,12 +314,21 @@ func matchProcess(info PortInfo, pattern string) bool {
 			continue
 		}
 		low := strings.ToLower(cand)
-		base := strings.TrimSuffix(strings.ToLower(filepath.Base(cand)), ".exe")
+		base := strings.TrimSuffix(strings.ToLower(processBase(cand)), ".exe")
 		if low == want || base == want {
 			return true
 		}
 	}
 	return false
+}
+
+// processBase splits on both POSIX and Windows separators so Windows paths in
+// tests and configs resolve consistently on non-Windows builds.
+func processBase(p string) string {
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		return p[i+1:]
+	}
+	return p
 }
 
 // isIgnored reports whether a configured rule hides this row from view. Hiding a
