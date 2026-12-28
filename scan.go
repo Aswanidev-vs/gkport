@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +104,120 @@ func (c *ProcCache) sampleCPU() map[int32]float64 {
 		values[pid] = cpuPercentDelta(before, times.Total(), elapsed)
 	}
 	return values
+}
+
+const (
+	dockerTimeout = 2 * time.Second
+	dockerTTL     = 10 * time.Second
+)
+
+var dockerProxyNames = map[string]bool{
+	"com.docker.backend": true,
+	"com.docker.vpnkit":  true,
+	"docker-proxy":       true,
+	"dockerd":            true,
+}
+
+// DockerCache maps published host ports to container names; an absent or
+// stopped Docker daemon yields an empty map rather than an error.
+type DockerCache struct {
+	mu        sync.Mutex
+	names     map[int]string
+	fetchedAt time.Time
+}
+
+func parseDockerPorts(portsField string) []int {
+	var out []int
+	for _, mapping := range strings.Split(portsField, ",") {
+		mapping = strings.TrimSpace(mapping)
+		arrow := strings.Index(mapping, "->")
+		if arrow < 0 {
+			continue // exposed but not published
+		}
+		host := mapping[:arrow]
+		colon := strings.LastIndex(host, ":")
+		if colon < 0 {
+			continue
+		}
+		spec := strings.TrimSpace(host[colon+1:])
+		if lo, hi, ok := strings.Cut(spec, "-"); ok {
+			start, err1 := strconv.Atoi(lo)
+			end, err2 := strconv.Atoi(hi)
+			if err1 != nil || err2 != nil || start < 1 || end > 65535 || start > end || end-start > 1000 {
+				continue
+			}
+			for p := start; p <= end; p++ {
+				out = append(out, p)
+			}
+			continue
+		}
+		if port, err := strconv.Atoi(spec); err == nil && port > 0 && port <= 65535 {
+			out = append(out, port)
+		}
+	}
+	return out
+}
+
+func parseDockerPS(output string) map[int]string {
+	names := make(map[int]string)
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		name, portsField, ok := strings.Cut(line, "\t")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			continue
+		}
+		for _, port := range parseDockerPorts(portsField) {
+			names[port] = name
+		}
+	}
+	return names
+}
+
+func (c *DockerCache) containerNames() map[int]string {
+	c.mu.Lock()
+	if c.names != nil && time.Since(c.fetchedAt) < dockerTTL {
+		names := c.names
+		c.mu.Unlock()
+		return names
+	}
+	c.mu.Unlock()
+
+	names := make(map[int]string)
+	ctx, cancel := context.WithTimeout(context.Background(), dockerTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "docker", "ps", "--format", "{{.Names}}\t{{.Ports}}").Output()
+	if err == nil {
+		names = parseDockerPS(string(out))
+	}
+
+	c.mu.Lock()
+	c.names = names
+	c.fetchedAt = time.Now()
+	c.mu.Unlock()
+	return names
+}
+
+func applyDockerContainers(ports []PortInfo, c *DockerCache) {
+	if c == nil {
+		return
+	}
+	names := c.containerNames()
+	if len(names) == 0 {
+		return
+	}
+	for i := range ports {
+		proc := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(ports[i].Name)), ".exe")
+		if !dockerProxyNames[proc] {
+			continue
+		}
+		if name, ok := names[ports[i].Port]; ok {
+			ports[i].Container = name
+		}
+	}
 }
 
 func cpuSampleCmd(cache *ProcCache) tea.Cmd {

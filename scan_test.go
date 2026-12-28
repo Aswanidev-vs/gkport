@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"testing"
+	"time"
 
 	gnet "github.com/shirou/gopsutil/v3/net"
 )
@@ -171,4 +172,58 @@ func TestProcCache(t *testing.T) {
 	if remaining != 0 {
 		t.Errorf("keepAlive left %d stale handles", remaining)
 	}
+}
+
+func TestParseDockerPS(t *testing.T) {
+	output := "" +
+		"web\t0.0.0.0:3000->3000/tcp, [::]:3000->3000/tcp\n" +
+		"api\t127.0.0.1:8080->80/tcp, 9000/tcp\n" +
+		"db\t0.0.0.0:5432-5434->5432-5434/tcp\n" +
+		"bad\tnot-a-port\n"
+	got := parseDockerPS(output)
+	want := map[int]string{
+		3000: "web",
+		8080: "api",
+		5432: "db",
+		5433: "db",
+		5434: "db",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parseDockerPS = %v, want %v", got, want)
+	}
+	for port, name := range want {
+		if got[port] != name {
+			t.Errorf("port %d = %q, want %q", port, got[port], name)
+		}
+	}
+	if empty := parseDockerPS(""); len(empty) != 0 {
+		t.Errorf("parseDockerPS(empty) = %v, want empty", empty)
+	}
+}
+
+func TestApplyDockerContainers(t *testing.T) {
+	cache := &DockerCache{
+		names:     map[int]string{3000: "web", 8080: "api"},
+		fetchedAt: time.Now(),
+	}
+	ports := []PortInfo{
+		{Port: 3000, Name: "com.docker.backend.exe"},
+		{Port: 8080, Name: "docker-proxy"},
+		{Port: 3000, Name: "node.exe"},
+		{Port: 9999, Name: "com.docker.vpnkit"},
+	}
+	applyDockerContainers(ports, cache)
+	if ports[0].Container != "web" {
+		t.Errorf("proxy container = %q, want web", ports[0].Container)
+	}
+	if ports[1].Container != "api" {
+		t.Errorf("docker-proxy container = %q, want api", ports[1].Container)
+	}
+	if ports[2].Container != "" {
+		t.Errorf("non-proxy container = %q, want empty", ports[2].Container)
+	}
+	if ports[3].Container != "" {
+		t.Errorf("unpublished port container = %q, want empty", ports[3].Container)
+	}
+	applyDockerContainers(ports, nil)
 }
