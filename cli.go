@@ -37,6 +37,12 @@ func printPorts(ports []PortInfo) {
 		if p.Protected {
 			mark = color.RedString("  ⚠ protected")
 		}
+		if p.Container != "" {
+			mark += color.CyanString("  [%s]", p.Container)
+		}
+		if note := exposureNote(p); note != "" && !p.Protected {
+			mark += color.YellowString("  %s", note)
+		}
 		fmt.Printf("%s\t%s\t%s\t%s%s\n", portStr, pidStr, cmdStr, p.User, mark)
 	}
 }

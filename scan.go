@@ -367,6 +367,7 @@ func scanListeningPortsWith(protocol string) ([]PortInfo, error) {
 	case "all":
 		protos = []string{"tcp", "udp"}
 	default:
+		recordScanFailure()
 		return nil, fmt.Errorf("unsupported protocol %q", protocol)
 	}
 
@@ -374,6 +375,7 @@ func scanListeningPortsWith(protocol string) ([]PortInfo, error) {
 	for _, p := range protos {
 		conns, err := net.Connections(p)
 		if err != nil {
+			recordScanFailure()
 			return nil, fmt.Errorf("failed to get %s connections: %w", p, err)
 		}
 		for _, conn := range conns {
@@ -405,14 +407,21 @@ func scanListeningPortsWith(protocol string) ([]PortInfo, error) {
 		}
 	}
 
+	cfg := loadUserConfig()
 	ports := make([]PortInfo, 0, len(portMap))
 	for _, info := range portMap {
 		if reason := protectReason(info); reason != "" {
 			info.Protected = true
 			info.ProtectReason = reason
 		}
+		info.Ignored = isIgnored(info, cfg)
+		if info.Ignored {
+			continue // ignored rows are hidden from listings and kill targets
+		}
 		ports = append(ports, info)
 	}
+
+	applyDockerContainers(ports, defaultDockerCache)
 
 	sort.Slice(ports, func(i, j int) bool {
 		if ports[i].Port != ports[j].Port {
@@ -421,8 +430,11 @@ func scanListeningPortsWith(protocol string) ([]PortInfo, error) {
 		return ports[i].Protocol < ports[j].Protocol
 	})
 
+	resetScanFailures()
 	return ports, nil
 }
+
+var defaultDockerCache = &DockerCache{}
 
 // Windows denies Cwd/Exe/CPU reads on session-0 or protected processes; a failed
 // field must stay blank rather than discard the whole port row.
