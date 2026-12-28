@@ -216,6 +216,60 @@ func TestIsLANExposedAndExposureNote(t *testing.T) {
 	}
 }
 
+func TestDoctorReport(t *testing.T) {
+	oldElevated := checkElevated
+	t.Cleanup(func() { checkElevated = oldElevated })
+	checkElevated = func() bool { return true }
+	resetUserConfigCache(t)
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	path := userConfigPath()
+
+	report := doctorReport(nil)
+	if !strings.Contains(report, "Administrator: yes") ||
+		!strings.Contains(report, path) ||
+		!strings.Contains(report, "not found") ||
+		!strings.Contains(report, "Scan error: none") {
+		t.Errorf("missing config report = %q", report)
+	}
+
+	checkElevated = func() bool { return false }
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("protect_ports = [5432]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report = doctorReport(errString("failed to get connections: access denied"))
+	if !strings.Contains(report, "Administrator: no") ||
+		!strings.Contains(report, "ok") ||
+		!strings.Contains(report, "failed to get connections") {
+		t.Errorf("valid config report = %q", report)
+	}
+
+	resetUserConfigCache(t)
+	if err := os.WriteFile(path, []byte("protect_ports = [bad]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	report = doctorReport(nil)
+	w.Close()
+	os.Stderr = oldStderr
+	io.Copy(io.Discard, r)
+	r.Close()
+	if !strings.Contains(report, "malformed") {
+		t.Errorf("malformed config report = %q", report)
+	}
+
+	checkElevated = oldElevated
+	_ = checkElevated()
+}
+
 func TestProtectReasonUserRules(t *testing.T) {
 	resetUserConfigCache(t)
 	dir := t.TempDir()

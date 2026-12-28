@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/sys/windows"
 )
 
 // UserConfig holds optional rules from config.toml. Problem is non-empty when
@@ -396,6 +398,47 @@ func protectReason(info PortInfo) string {
 	default:
 		return builtin + "; " + user
 	}
+}
+
+// checkElevated is a var so doctorReport can be tested without real privileges.
+var checkElevated = func() bool {
+	token, err := windows.OpenCurrentProcessToken()
+	return err == nil && token.IsElevated()
+}
+
+// doctorReport summarises the environment facts users need when a scan fails.
+func doctorReport(scanErr error) string {
+	var b strings.Builder
+	elevated := "no"
+	if checkElevated() {
+		elevated = "yes"
+	}
+	fmt.Fprintf(&b, "Administrator: %s\n", elevated)
+
+	cfg := loadUserConfig()
+	switch {
+	case cfg.Path == "":
+		b.WriteString("Config: unavailable (no config directory)\n")
+	case cfg.Problem != "":
+		fmt.Fprintf(&b, "Config: %s (malformed: %s; user rules ignored)\n", cfg.Path, cfg.Problem)
+	default:
+		_, err := os.Stat(cfg.Path)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			fmt.Fprintf(&b, "Config: %s (not found; built-in protection only)\n", cfg.Path)
+		case err != nil:
+			fmt.Fprintf(&b, "Config: %s (%v)\n", cfg.Path, err)
+		default:
+			fmt.Fprintf(&b, "Config: %s (ok)\n", cfg.Path)
+		}
+	}
+
+	if scanErr != nil {
+		fmt.Fprintf(&b, "Scan error: %s\n", scanErr.Error())
+	} else {
+		b.WriteString("Scan error: none\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func builtinProtectReason(info PortInfo) string {
