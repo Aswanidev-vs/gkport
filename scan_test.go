@@ -3,6 +3,8 @@ package main
 import (
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -226,4 +228,73 @@ func TestApplyDockerContainers(t *testing.T) {
 		t.Errorf("unpublished port container = %q, want empty", ports[3].Container)
 	}
 	applyDockerContainers(ports, nil)
+}
+
+func TestProjectRoot(t *testing.T) {
+	if got := projectRoot(""); got != "" {
+		t.Errorf("projectRoot(empty) = %q, want empty", got)
+	}
+	base := t.TempDir()
+	nested := filepath.Join(base, "a", "b")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectRoot(nested); got != nested {
+		t.Errorf("projectRoot without .git = %q, want %q", got, nested)
+	}
+	if err := os.WriteFile(filepath.Join(base, ".git"), []byte("gitdir: ../x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectRoot(nested); got != base {
+		t.Errorf("projectRoot with .git file = %q, want %q", got, base)
+	}
+	sub := filepath.Join(base, "a")
+	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := projectRoot(nested); got != sub {
+		t.Errorf("projectRoot with nearest .git dir = %q, want %q", got, sub)
+	}
+}
+
+func TestInProjectAndFilterProject(t *testing.T) {
+	root := filepath.Join("C:", "work", "proj")
+	sibling := filepath.Join("C:", "work", "proj2")
+	tests := []struct {
+		name string
+		info PortInfo
+		want bool
+	}{
+		{"cwd inside", PortInfo{CWD: filepath.Join(root, "web")}, true},
+		{"cwd equals root", PortInfo{CWD: root}, true},
+		{"cwd mixed case", PortInfo{CWD: filepath.Join(strings.ToUpper(root), "web")}, true},
+		{"exe inside", PortInfo{Exe: filepath.Join(root, "node.exe")}, true},
+		{"quoted cmdline exe", PortInfo{Cmdline: `"` + filepath.Join(root, "bin", "vite.exe") + `" --port 3000`}, true},
+		{"unquoted cmdline exe", PortInfo{Cmdline: filepath.Join(root, "bin", "node.exe") + " index.js"}, true},
+		{"bare cmdline name", PortInfo{Cmdline: "node index.js"}, false},
+		{"sibling boundary", PortInfo{CWD: filepath.Join(sibling, "web")}, false},
+		{"outside", PortInfo{CWD: filepath.Join("C:", "work"), Exe: filepath.Join("D:", "node.exe")}, false},
+		{"empty", PortInfo{}, false},
+	}
+	for _, tt := range tests {
+		if got := inProject(tt.info, root); got != tt.want {
+			t.Errorf("inProject(%s) = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if inProject(PortInfo{CWD: root}, "") {
+		t.Error("inProject with empty root should be false")
+	}
+
+	ports := []PortInfo{
+		{Port: 3000, CWD: filepath.Join(root, "web")},
+		{Port: 8080, CWD: sibling},
+		{Port: 5173, Exe: filepath.Join(root, "node.exe")},
+	}
+	got := filterProject(ports, root)
+	if len(got) != 2 || got[0].Port != 3000 || got[1].Port != 5173 {
+		t.Errorf("filterProject = %v, want ports 3000 and 5173", got)
+	}
+	if all := filterProject(ports, ""); len(all) != len(ports) {
+		t.Errorf("filterProject(empty root) = %v, want all ports", all)
+	}
 }

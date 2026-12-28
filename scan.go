@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,6 +220,82 @@ func applyDockerContainers(ports []PortInfo, c *DockerCache) {
 			ports[i].Container = name
 		}
 	}
+}
+
+func projectRoot(start string) string {
+	if strings.TrimSpace(start) == "" {
+		return ""
+	}
+	dir, err := filepath.Abs(start)
+	if err != nil {
+		return filepath.Clean(start)
+	}
+	fallback := dir
+	for {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return fallback
+		}
+		dir = parent
+	}
+}
+
+func cmdlineExe(cmdline string) string {
+	cmdline = strings.TrimSpace(cmdline)
+	if cmdline == "" {
+		return ""
+	}
+	if strings.HasPrefix(cmdline, `"`) {
+		if end := strings.Index(cmdline[1:], `"`); end >= 0 {
+			return cmdline[1 : 1+end]
+		}
+		return cmdline[1:]
+	}
+	if i := strings.IndexAny(cmdline, " \t\r\n"); i >= 0 {
+		return cmdline[:i]
+	}
+	return cmdline
+}
+
+func withinDir(root, candidate string) bool {
+	if root == "" || candidate == "" {
+		return false
+	}
+	sep := string(filepath.Separator)
+	root = strings.TrimSuffix(strings.ToLower(filepath.Clean(root)), sep)
+	cand := strings.TrimSuffix(strings.ToLower(filepath.Clean(candidate)), sep)
+	if rel, err := filepath.Rel(root, cand); err == nil {
+		return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+sep))
+	}
+	return strings.HasPrefix(cand, root+sep)
+}
+
+func inProject(p PortInfo, root string) bool {
+	if strings.TrimSpace(root) == "" {
+		return false
+	}
+	exeToken := cmdlineExe(p.Cmdline)
+	// A bare command name like "node" carries no directory and would match every project.
+	if !strings.ContainsAny(exeToken, `/\`) && filepath.VolumeName(exeToken) == "" {
+		exeToken = ""
+	}
+	return withinDir(root, p.CWD) || withinDir(root, p.Exe) || withinDir(root, exeToken)
+}
+
+func filterProject(ports []PortInfo, root string) []PortInfo {
+	if strings.TrimSpace(root) == "" {
+		return ports
+	}
+	filtered := make([]PortInfo, 0, len(ports))
+	for _, p := range ports {
+		if inProject(p, root) {
+			filtered = append(filtered, p)
+		}
+	}
+	return filtered
 }
 
 func cpuSampleCmd(cache *ProcCache) tea.Cmd {
