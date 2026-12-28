@@ -190,6 +190,32 @@ func TestIsIgnored(t *testing.T) {
 	}
 }
 
+func TestIsLANExposedAndExposureNote(t *testing.T) {
+	tests := []struct {
+		name string
+		info PortInfo
+		want bool
+		note string
+	}{
+		{"ipv4 wildcard", PortInfo{Port: 3000, Protocol: "tcp", BindAddr: "0.0.0.0"}, true, "⚠ LAN-exposed (0.0.0.0)"},
+		{"ipv6 wildcard", PortInfo{Port: 3000, Protocol: "tcp6", BindAddr: "::"}, true, "⚠ LAN-exposed (::)"},
+		{"bracketed ipv6 wildcard", PortInfo{Port: 3000, Protocol: "tcp6", BindAddr: "[::]"}, true, "⚠ LAN-exposed ([::])"},
+		{"star wildcard", PortInfo{Port: 3000, Protocol: "tcp", BindAddr: "*"}, true, "⚠ LAN-exposed (*)"},
+		{"empty bind with protocol", PortInfo{Port: 3000, Protocol: "tcp"}, true, "⚠ LAN-exposed (wildcard)"},
+		{"empty bind without protocol", PortInfo{Port: 3000}, false, ""},
+		{"loopback ipv4", PortInfo{Port: 3000, Protocol: "tcp", BindAddr: "127.0.0.1"}, false, ""},
+		{"loopback ipv6", PortInfo{Port: 3000, Protocol: "tcp6", BindAddr: "::1"}, false, ""},
+	}
+	for _, tt := range tests {
+		if got := isLANExposed(tt.info); got != tt.want {
+			t.Errorf("%s: isLANExposed = %v, want %v", tt.name, got, tt.want)
+		}
+		if got := exposureNote(tt.info); got != tt.note {
+			t.Errorf("%s: exposureNote = %q, want %q", tt.name, got, tt.note)
+		}
+	}
+}
+
 func TestProtectReasonUserRules(t *testing.T) {
 	resetUserConfigCache(t)
 	dir := t.TempDir()

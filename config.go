@@ -338,6 +338,33 @@ func isIgnored(p PortInfo, cfg UserConfig) bool {
 	return false
 }
 
+// isLANExposed flags listeners bound to a wildcard address. An empty BindAddr
+// is only treated as exposed when a protocol is known, so unknown scans do not
+// raise a false alarm.
+func isLANExposed(p PortInfo) bool {
+	addr := strings.TrimSpace(p.BindAddr)
+	if addr == "" {
+		return strings.TrimSpace(p.Protocol) != ""
+	}
+	switch addr {
+	case "0.0.0.0", "::", "[::]", "*":
+		return true
+	}
+	return false
+}
+
+// exposureNote returns a short warning for wildcard listeners, or "" otherwise.
+func exposureNote(p PortInfo) string {
+	if !isLANExposed(p) {
+		return ""
+	}
+	addr := strings.TrimSpace(p.BindAddr)
+	if addr == "" {
+		addr = "wildcard"
+	}
+	return fmt.Sprintf("⚠ LAN-exposed (%s)", addr)
+}
+
 func userProtectReason(info PortInfo, cfg UserConfig) string {
 	var reasons []string
 	for _, port := range cfg.ProtectPorts {
