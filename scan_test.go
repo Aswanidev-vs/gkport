@@ -117,3 +117,58 @@ func TestScanListeningPortsWithProtocols(t *testing.T) {
 		t.Error("expected error for unsupported protocol")
 	}
 }
+
+func TestCPUPercentDelta(t *testing.T) {
+	tests := []struct {
+		before, after, elapsed, want float64
+	}{
+		{1, 1.5, 1, 50},
+		{1, 1, 1, 0},
+		{2, 1, 1, 0}, // clock skew must not produce negative CPU
+		{1, 1.5, 0, 0},
+		{1, 1.5, -1, 0},
+	}
+	for _, tt := range tests {
+		if got := cpuPercentDelta(tt.before, tt.after, tt.elapsed); got != tt.want {
+			t.Errorf("cpuPercentDelta(%v,%v,%v) = %v, want %v", tt.before, tt.after, tt.elapsed, got, tt.want)
+		}
+	}
+}
+
+func TestProcCache(t *testing.T) {
+	own := int32(os.Getpid())
+	other := int32(own + 1000000)
+	cache := &ProcCache{}
+
+	first := cache.get(own)
+	if first == nil {
+		t.Fatal("get(own pid) returned nil")
+	}
+	if cache.get(own) != first {
+		t.Error("ProcCache did not reuse existing process handle")
+	}
+	if cache.get(other) != nil {
+		t.Error("get(nonexistent pid) should return nil")
+	}
+
+	values := cache.sampleCPU()
+	if _, ok := values[own]; !ok {
+		t.Errorf("sampleCPU missing own pid: %v", values)
+	}
+	msg := cpuSampleCmd(cache)()
+	if cpu, ok := msg.(cpuMsg); !ok {
+		t.Errorf("cpuSampleCmd returned %T, want cpuMsg", msg)
+	} else if _, ok := cpu.values[own]; !ok {
+		t.Errorf("cpuSampleCmd values missing own pid: %v", cpu.values)
+	}
+
+	cache.forget(own)
+	cache.get(own)
+	cache.keepAlive(map[int32]bool{other: true})
+	cache.mu.Lock()
+	remaining := len(cache.procs)
+	cache.mu.Unlock()
+	if remaining != 0 {
+		t.Errorf("keepAlive left %d stale handles", remaining)
+	}
+}

@@ -4,12 +4,113 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/shirou/gopsutil/v3/net"
 	"github.com/shirou/gopsutil/v3/process"
 )
+
+const cpuSampleInterval = 100 * time.Millisecond
+
+// ProcCache keeps gopsutil handles alive across rescans so CPU sampling can
+// report the interval delta instead of a lifetime average.
+type ProcCache struct {
+	mu    sync.Mutex
+	procs map[int32]*process.Process
+}
+
+func (c *ProcCache) get(pid int32) *process.Process {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.procs == nil {
+		c.procs = make(map[int32]*process.Process)
+	}
+	if proc, ok := c.procs[pid]; ok {
+		return proc
+	}
+	proc, err := process.NewProcess(pid)
+	if err != nil {
+		return nil
+	}
+	c.procs[pid] = proc
+	return proc
+}
+
+func (c *ProcCache) forget(pid int32) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.procs, pid)
+}
+
+func (c *ProcCache) keepAlive(pids map[int32]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for pid := range c.procs {
+		if !pids[pid] {
+			delete(c.procs, pid)
+		}
+	}
+}
+
+func cpuPercentDelta(before, after, elapsed float64) float64 {
+	if elapsed <= 0 {
+		return 0
+	}
+	pct := 100 * (after - before) / elapsed
+	if pct < 0 {
+		return 0
+	}
+	return pct
+}
+
+func (c *ProcCache) sampleCPU() map[int32]float64 {
+	c.mu.Lock()
+	procs := make(map[int32]*process.Process, len(c.procs))
+	for pid, proc := range c.procs {
+		procs[pid] = proc
+	}
+	c.mu.Unlock()
+
+	start := make(map[int32]float64, len(procs))
+	startAt := time.Now()
+	for pid, proc := range procs {
+		if times, err := proc.Times(); err == nil {
+			start[pid] = times.Total()
+		} else {
+			c.forget(pid)
+		}
+	}
+
+	time.Sleep(cpuSampleInterval)
+	endAt := time.Now()
+	elapsed := endAt.Sub(startAt).Seconds()
+
+	values := make(map[int32]float64, len(start))
+	for pid, proc := range procs {
+		before, ok := start[pid]
+		if !ok {
+			continue
+		}
+		times, err := proc.Times()
+		if err != nil {
+			c.forget(pid)
+			continue
+		}
+		values[pid] = cpuPercentDelta(before, times.Total(), elapsed)
+	}
+	return values
+}
+
+func cpuSampleCmd(cache *ProcCache) tea.Cmd {
+	return func() tea.Msg {
+		if cache == nil {
+			return cpuMsg{values: map[int32]float64{}}
+		}
+		return cpuMsg{values: cache.sampleCPU()}
+	}
+}
 
 func scanListeningPorts() ([]PortInfo, error) {
 	return scanListeningPortsWith("tcp")
