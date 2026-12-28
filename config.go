@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	"golang.org/x/sys/windows"
 )
 
 // UserConfig holds optional rules from config.toml. Problem is non-empty when
@@ -402,8 +400,7 @@ func protectReason(info PortInfo) string {
 
 // checkElevated is a var so doctorReport can be tested without real privileges.
 var checkElevated = func() bool {
-	token, err := windows.OpenCurrentProcessToken()
-	return err == nil && token.IsElevated()
+	return isElevated()
 }
 
 // doctorReport summarises the environment facts users need when a scan fails.
