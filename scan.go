@@ -298,6 +298,34 @@ func filterProject(ports []PortInfo, root string) []PortInfo {
 	return filtered
 }
 
+const staleScanThreshold = 3
+
+var (
+	scanFailuresMu sync.Mutex
+	scanFailures   int
+)
+
+func recordScanFailure() int {
+	scanFailuresMu.Lock()
+	defer scanFailuresMu.Unlock()
+	if scanFailures < staleScanThreshold {
+		scanFailures++
+	}
+	return scanFailures
+}
+
+func resetScanFailures() {
+	scanFailuresMu.Lock()
+	defer scanFailuresMu.Unlock()
+	scanFailures = 0
+}
+
+func scanStale() bool {
+	scanFailuresMu.Lock()
+	defer scanFailuresMu.Unlock()
+	return scanFailures >= staleScanThreshold
+}
+
 func cpuSampleCmd(cache *ProcCache) tea.Cmd {
 	return func() tea.Msg {
 		if cache == nil {

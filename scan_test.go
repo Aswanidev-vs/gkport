@@ -298,3 +298,28 @@ func TestInProjectAndFilterProject(t *testing.T) {
 		t.Errorf("filterProject(empty root) = %v, want all ports", all)
 	}
 }
+
+func TestScanFailureTracking(t *testing.T) {
+	resetScanFailures()
+	defer resetScanFailures()
+	if scanStale() {
+		t.Error("fresh scan state should not be stale")
+	}
+	for want := 1; want <= 3; want++ {
+		if got := recordScanFailure(); got != want {
+			t.Errorf("recordScanFailure = %d, want %d", got, want)
+		}
+		if got := scanStale(); got != (want >= 3) {
+			t.Errorf("scanStale after %d failures = %v", want, got)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if got := recordScanFailure(); got != 3 {
+			t.Errorf("capped recordScanFailure = %d, want 3", got)
+		}
+	}
+	resetScanFailures()
+	if scanStale() || recordScanFailure() != 1 {
+		t.Error("resetScanFailures did not clear the counter")
+	}
+}
