@@ -129,7 +129,7 @@ kbd {
 }
 
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 32px; }
-.hero__grid > *, .contrast > *, .interfaces > *, .desk, .snippet, .snippet code, .ctrl { min-width: 0; }
+.hero__grid > *, .contrast > *, .interfaces > *, .desk, .step, .snippet, .snippet code, .ctrl { min-width: 0; }
 .ta-c { text-align: center; }
 .ta-r { text-align: right; }
 .c-accent { color: var(--accent); }
@@ -286,12 +286,7 @@ kbd {
   mask-image: radial-gradient(ellipse 80% 75% at 60% 20%, rgba(0,0,0,0.7) 0%, transparent 80%);
   -webkit-mask-image: radial-gradient(ellipse 80% 75% at 60% 20%, rgba(0,0,0,0.7) 0%, transparent 80%);
 }
-.hero__orb {
-  position: absolute; z-index: 0; pointer-events: none; border-radius: 50%;
-  filter: blur(80px); opacity: 0.55;
-}
-.hero__orb--a { width: 520px; height: 520px; top: -120px; right: -80px; background: var(--accent-glow); }
-.hero__orb--b { width: 420px; height: 420px; bottom: -140px; left: -100px; background: rgba(217,176,107,0.08); }
+/* (orbs removed — unmotivated decorative filler per anti-patterns audit) */
 .hero__grid {
   position: relative; z-index: 1;
   display: grid;
@@ -316,9 +311,10 @@ kbd {
   font-weight: 700;
   font-variation-settings: "opsz" 48;
   margin: 0 0 24px;
-  max-width: 14ch;
+  max-width: 15ch;
+  text-wrap: balance;
 }
-.h1-muted { color: var(--text-dim); font-weight: 600; display: block; }
+.h1-muted { color: var(--text-dim); font-weight: 600; display: block; text-wrap: balance; }
 .hero__sub {
   color: var(--text-dim);
   font-size: clamp(16px, 1.2vw, 18.5px);
@@ -772,7 +768,7 @@ kbd {
 /* ---------- Install & Final CTA ---------- */
 .steps {
   list-style: none; padding: 0; margin: 0;
-  display: grid; gap: 22px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px;
 }
 .step {
   border: 1px solid var(--border-strong);
