@@ -79,13 +79,6 @@ func scanPortsCmd(sortKey string) tea.Cmd {
 	}
 }
 
-// refreshInterval paces the background rescan. A full scan re-resolves every
-// owner process through gopsutil, which costs tens of milliseconds on a busy
-// machine: probing faster would burn CPU for a table that rarely changes, and
-// probing slower would leave a dead socket under the cursor long enough for
-// Enter to fire on it.
-const refreshInterval = 3 * time.Second
-
 // refreshTickMsg is the heartbeat that keeps an open TUI honest: a port that
 // starts or dies elsewhere must appear or disappear without a keypress.
 type refreshTickMsg struct{}

@@ -15,16 +15,34 @@ import (
 
 type PortInfo struct {
 	Port          int     `json:"port"`
+	Protocol      string  `json:"protocol,omitempty"`
 	PID           int32   `json:"pid"`
 	Cmdline       string  `json:"cmdline"`
+	Exe           string  `json:"exe,omitempty"`
+	CWD           string  `json:"cwd"`
 	User          string  `json:"user"`
 	Name          string  `json:"name"`
+	BindAddr      string  `json:"bind_addr"`
+	Container     string  `json:"container,omitempty"`
 	CreateTime    int64   `json:"create_time_ms"`
 	CPUPercent    float64 `json:"cpu_percent"`
+	CPUValid      bool    `json:"cpu_valid"`
 	MemRSS        uint64  `json:"mem_rss_bytes"`
 	Protected     bool    `json:"protected"`
 	ProtectReason string  `json:"protect_reason,omitempty"`
+	Ignored       bool    `json:"-"`
 }
+
+// Process exit codes so scripts can distinguish an outcome from a refusal.
+const (
+	exitOK      = 0
+	exitNothing = 1
+	exitBlocked = 2
+	exitTimeout = 3
+)
+
+// refreshInterval paces the background rescan; --refresh can override it.
+var refreshInterval = 3 * time.Second
 
 // Overridden at build time by the release workflow:
 // go build -ldflags "-X main.version=v1.2.3".
@@ -123,12 +141,14 @@ const (
 	modeCustomInput
 	modeConfirm
 	modeFilter
+	modeHelp
 )
 
 type killResultMsg struct {
 	message string
 	err     error
 	port    int
+	ports   []int
 }
 
 // portsMsg carries a rescan off the UI thread. Scanning every TCP connection and
@@ -138,25 +158,44 @@ type portsMsg struct {
 	err   error
 }
 
+// cpuMsg carries a fast CPU-only sample taken between full rescans.
+type cpuMsg struct {
+	values map[int32]float64
+}
+
+type cpuTickMsg struct{}
+
 type model struct {
-	ports      []PortInfo
-	cursor     int
-	height     int
-	width      int
-	mode       appMode
-	textInput  textinput.Model
-	spinner    spinner.Model
-	selected   *PortInfo
-	status     string
-	quitting   bool
-	showPath   bool
-	showInfo   bool
-	killing    bool
-	filter     string
-	sortKey    string
-	scanning   bool
-	scanFailed bool
-	lastScan   time.Time
+	ports         []PortInfo
+	cursor        int
+	height        int
+	width         int
+	mode          appMode
+	textInput     textinput.Model
+	spinner       spinner.Model
+	selected      *PortInfo
+	marked        map[int]int32 // port -> PID for batch kill
+	status        string
+	quitting      bool
+	showPath      bool
+	showInfo      bool
+	showCWD       bool
+	showBind      bool
+	grouped       bool
+	projectOnly   bool
+	killing       bool
+	filter        string
+	filterHistory []string
+	filterHistIdx int
+	sortKey       string
+	scanning      bool
+	scanFailed    bool
+	stale         bool
+	refreshFail   int
+	lastScan      time.Time
+	refreshEvery  time.Duration
+	noColor       bool
+	selectAnchor  int
 }
 
 func countProtected(ports []PortInfo) int {
@@ -209,6 +248,32 @@ func sortPorts(ports []PortInfo, key string) {
 			nj := strings.ToLower(shortName(ports[j]))
 			if ni != nj {
 				return ni < nj
+			}
+			return ports[i].Port < ports[j].Port
+		})
+	case "cpu":
+		// Unreadable samples sort last rather than as 0.0: a denied read is not an idle process.
+		sort.SliceStable(ports, func(i, j int) bool {
+			a, b := ports[i], ports[j]
+			if a.CPUValid != b.CPUValid {
+				return a.CPUValid
+			}
+			if a.CPUValid && a.CPUPercent != b.CPUPercent {
+				return a.CPUPercent > b.CPUPercent
+			}
+			return a.Port < b.Port
+		})
+	case "mem":
+		sort.SliceStable(ports, func(i, j int) bool {
+			if ports[i].MemRSS != ports[j].MemRSS {
+				return ports[i].MemRSS > ports[j].MemRSS
+			}
+			return ports[i].Port < ports[j].Port
+		})
+	case "uptime":
+		sort.SliceStable(ports, func(i, j int) bool {
+			if ports[i].CreateTime != ports[j].CreateTime {
+				return ports[i].CreateTime < ports[j].CreateTime
 			}
 			return ports[i].Port < ports[j].Port
 		})
