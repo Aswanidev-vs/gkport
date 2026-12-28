@@ -24,21 +24,15 @@ func scanListeningPorts() ([]PortInfo, error) {
 
 		portNum := int(conn.Laddr.Port)
 		info := PortInfo{
-			Port: portNum,
-			PID:  conn.Pid,
+			Port:     portNum,
+			Protocol: "tcp",
+			PID:      conn.Pid,
+			BindAddr: conn.Laddr.IP,
 		}
 
 		if info.PID > 0 {
-			proc, err := process.NewProcess(info.PID)
-			if err == nil {
-				info.Cmdline, _ = proc.Cmdline()
-				info.User, _ = proc.Username()
-				info.Name, _ = proc.Name()
-				info.CreateTime, _ = proc.CreateTime()
-				info.CPUPercent, _ = proc.CPUPercent()
-				if mi, err := proc.MemoryInfo(); err == nil && mi != nil {
-					info.MemRSS = mi.RSS
-				}
+			if proc, err := process.NewProcess(info.PID); err == nil {
+				fillProcessInfo(&info, proc)
 			}
 		}
 
@@ -64,6 +58,24 @@ func scanListeningPorts() ([]PortInfo, error) {
 	})
 
 	return ports, nil
+}
+
+// Windows denies Cwd/Exe/CPU reads on session-0 or protected processes; a failed
+// field must stay blank rather than discard the whole port row.
+func fillProcessInfo(info *PortInfo, proc *process.Process) {
+	info.Cmdline, _ = proc.Cmdline()
+	info.User, _ = proc.Username()
+	info.Name, _ = proc.Name()
+	info.CreateTime, _ = proc.CreateTime()
+	info.CWD, _ = proc.Cwd()
+	info.Exe, _ = proc.Exe()
+	if cpu, err := proc.CPUPercent(); err == nil {
+		info.CPUPercent = cpu
+		info.CPUValid = true
+	}
+	if mi, err := proc.MemoryInfo(); err == nil && mi != nil {
+		info.MemRSS = mi.RSS
+	}
 }
 
 // scanPortsCmd runs a full rescan off the UI thread and reports it through
