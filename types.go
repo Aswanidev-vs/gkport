@@ -166,6 +166,7 @@ type cpuMsg struct {
 type cpuTickMsg struct{}
 
 type model struct {
+	cache         *ProcCache
 	ports         []PortInfo
 	cursor        int
 	height        int
@@ -175,6 +176,7 @@ type model struct {
 	spinner       spinner.Model
 	selected      *PortInfo
 	marked        map[int]int32 // port -> PID for batch kill
+	pendingBatch  []PortInfo
 	status        string
 	quitting      bool
 	showPath      bool
@@ -366,6 +368,14 @@ func markerCell(glyph string, style lipgloss.Style) string {
 	s := style.Render(glyph)
 	return s + strings.Repeat(" ", max(0, markerW-lipgloss.Width(s)))
 }
+func portsOf(rows []PortInfo) []int {
+	out := make([]int, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Port)
+	}
+	return out
+}
+
 func onOff(on bool) string {
 	if on {
 		return "on"

@@ -29,6 +29,7 @@ func newModel(ports []PortInfo, sortKey string) model {
 
 	return model{
 		ports:     ports,
+		marked:    make(map[int]int32),
 		textInput: ti,
 		spinner:   spinner.New(spinner.WithSpinner(spinner.MiniDot)),
 		sortKey:   sortKey,
@@ -79,6 +80,12 @@ func (m model) renderRow(p PortInfo, selected bool) string {
 	if m.showPath {
 		extra += "  " + shortCmdline(p)
 	}
+	if m.showCWD && strings.TrimSpace(p.CWD) != "" {
+		extra += "  " + p.CWD
+	}
+	if m.showBind && strings.TrimSpace(p.BindAddr) != "" {
+		extra += "  " + p.BindAddr
+	}
 	if suffix := detailsSuffix(p); m.showInfo && suffix != "" {
 		extra += "  " + suffix
 	}
@@ -95,6 +102,9 @@ func (m model) renderRow(p PortInfo, selected bool) string {
 	}
 
 	marker, base, portColumn := "  ", textStyle, accentStyle
+	if _, ok := m.marked[p.Port]; ok {
+		marker = markerCell("●", accentStyle)
+	}
 	if p.Protected {
 		marker, base, portColumn = markerCell("⚠", noticeStyle), dimStyle, dimStyle
 	}
@@ -133,8 +143,12 @@ func (m model) statusLine() string {
 		if m.selected == nil {
 			return dimStyle.Render("nothing selected")
 		}
-		return dangerStyle.Render(fmt.Sprintf("kill port %d", m.selected.Port)) +
-			dimStyle.Render(fmt.Sprintf("   pid %d", m.selected.PID))
+		label := fmt.Sprintf("kill port %d", m.selected.Port)
+		if len(m.pendingBatch) > 1 {
+			label = fmt.Sprintf("kill %d marked ports", len(m.pendingBatch))
+		}
+		return dangerStyle.Render(label) +
+			dimStyle.Render(fmt.Sprintf("   pid %d   %s   %s", m.selected.PID, shortName(*m.selected), m.selected.User))
 	}
 	if m.status != "" {
 		return dimStyle.Render(m.status)
@@ -151,6 +165,8 @@ func (m model) statusLine() string {
 // is that the user can trust what the row says before pressing Enter.
 func (m model) refreshBadge() string {
 	switch {
+	case m.stale:
+		return noticeStyle.Render("stale list")
 	case m.scanFailed:
 		return noticeStyle.Render("rescan failed")
 	case m.lastScan.IsZero():
@@ -192,8 +208,8 @@ func hintLine(mode appMode, filtering bool) string {
 		hints = []hint{{"y", "confirm"}, {"any other", "cancel"}}
 	default:
 		hints = []hint{
-			{"↑↓", "move"}, {"↵", "kill"}, {"/", "filter"}, {"a", "port"},
-			{"p", "path"}, {"i", "info"}, {"s", "sort"}, {"q", "quit"},
+			{"↑↓", "move"}, {"space", "mark"}, {"↵", "kill"}, {"/", "filter"}, {"a", "port"},
+			{"r", "refresh"}, {"p", "path"}, {"c", "cwd"}, {"b", "bind"}, {"i", "info"}, {"s", "sort"}, {"q", "quit"},
 		}
 		if filtering {
 			hints = append(hints, hint{"esc", "clear filter"})
@@ -284,8 +300,16 @@ func (m *model) cycleSort() {
 	m.clampCursor()
 }
 
+func cpuTickCmd() tea.Cmd {
+	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return cpuTickMsg{} })
+}
+
 func (m model) Init() tea.Cmd {
-	return refreshTickCmd()
+	cmds := []tea.Cmd{refreshTickCmd()}
+	if m.cache != nil {
+		cmds = append(cmds, cpuTickCmd())
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -340,6 +364,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.killing = false
 		m.mode = modeBrowse
 		m.selected = nil
+		m.marked = make(map[int]int32)
+		m.pendingBatch = nil
 		if msg.err != nil {
 			m.status = "Error: " + errText(msg.err)
 			return m, nil
@@ -352,32 +378,70 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// skipped beat.
 		cmd := refreshTickCmd()
 		if m.killing || m.mode == modeConfirm {
-			// A result landing mid-confirmation would swap the row under the
-			// dialog the user is about to answer, so this beat is skipped rather
-			// than deferred — the next one is only a few seconds away.
+			return m, cmd
+		}
+		if len(m.marked) > 0 {
+			// Freeze row order while the user is selecting a batch, but keep CPU ticking.
 			return m, cmd
 		}
 		if m.scanning {
-			// Never stack scans: a slower newer scan could otherwise be
-			// overwritten by an older one that finishes last.
 			return m, cmd
 		}
 		m.scanning = true
 		return m, tea.Batch(cmd, scanPortsCmd(m.sortKey))
+	case cpuTickMsg:
+		cmd := cpuTickCmd()
+		if m.cache == nil {
+			return m, cmd
+		}
+		return m, tea.Batch(cmd, cpuSampleCmd(m.cache))
+	case cpuMsg:
+		if msg.values == nil {
+			return m, nil
+		}
+		for i := range m.ports {
+			if v, ok := msg.values[m.ports[i].PID]; ok {
+				m.ports[i].CPUPercent = v
+				m.ports[i].CPUValid = true
+			}
+		}
+		return m, nil
 	case portsMsg:
 		m.scanning = false
 		if msg.err != nil {
 			m.scanFailed = true
+			m.refreshFail++
+			if m.refreshFail >= 3 {
+				m.stale = true
+			}
 			return m, nil
 		}
 		if m.killing || m.mode == modeConfirm {
-			// The confirm dialog's port and PID must still be the ones on screen
-			// when "y" arrives, so a refresh may not touch the list here.
 			return m, nil
 		}
 		m.applyScan(msg.ports)
 		m.scanFailed = false
+		m.stale = false
+		m.refreshFail = 0
 		m.lastScan = time.Now()
+		// Drop marks for ports that vanished.
+		visible := m.visiblePorts()
+		alive := make(map[int]bool)
+		for _, p := range visible {
+			alive[p.Port] = true
+		}
+		for port := range m.marked {
+			if !alive[port] {
+				delete(m.marked, port)
+			}
+		}
+		if m.cache != nil {
+			pids := make(map[int32]bool)
+			for _, p := range m.ports {
+				pids[p.PID] = true
+			}
+			m.cache.keepAlive(pids)
+		}
 		return m, nil
 	}
 
@@ -531,6 +595,20 @@ func (m model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if strings.ToLower(msg.String()) == "y" {
 		m.killing = true
+		if len(m.pendingBatch) > 0 {
+			targets := m.pendingBatch
+			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
+				killed, failed, err := killBatch(targets, false, false, false)
+				if err != nil {
+					return killResultMsg{err: err, ports: portsOf(targets)}
+				}
+				msg := fmt.Sprintf("Killed %d process(es)", killed)
+				if failed > 0 {
+					msg += fmt.Sprintf("; %d failed", failed)
+				}
+				return killResultMsg{message: msg, ports: portsOf(targets)}
+			})
+		}
 		portNum := m.selected.Port
 		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
 			info, err := killPortByNumber(portNum)
@@ -543,6 +621,7 @@ func (m model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Any other key cancels; a stray keypress must never fire a kill.
 	m.mode = modeBrowse
 	m.selected = nil
+	m.pendingBatch = nil
 	m.status = "kill cancelled"
 	return m, nil
 }
@@ -601,6 +680,9 @@ func (m model) titleLine(visible []PortInfo) string {
 	if m.filter != "" {
 		summary = fmt.Sprintf("%d of %d", len(visible), len(m.ports))
 	}
+	if len(m.marked) > 0 {
+		summary += fmt.Sprintf(" · %d marked", len(m.marked))
+	}
 	right := dimStyle.Render(summary)
 	if protected := countProtected(visible); protected > 0 {
 		right += faintStyle.Render("   ") + noticeStyle.Render(fmt.Sprintf("%d protected", protected))
@@ -614,7 +696,9 @@ func (m model) titleLine(visible []PortInfo) string {
 }
 
 func runInteractive(ports []PortInfo, sortKey string) error {
-	p := tea.NewProgram(newModel(ports, sortKey), tea.WithAltScreen(), tea.WithMouseCellMotion())
+	m := newModel(ports, sortKey)
+	m.cache = &ProcCache{}
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()
 	return err
 }
