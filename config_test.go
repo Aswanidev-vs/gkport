@@ -147,6 +147,49 @@ func TestLoadUserConfigCachesAndWarns(t *testing.T) {
 	}
 }
 
+func TestIsIgnored(t *testing.T) {
+	cfg := UserConfig{
+		IgnorePorts:     []int{5173, 3000},
+		IgnoreProcesses: []string{"Docker Desktop", "electron.exe"},
+	}
+	tests := []struct {
+		name string
+		info PortInfo
+		want bool
+	}{
+		{"ignored port", PortInfo{Port: 5173, PID: 4242, Name: "node.exe"}, true},
+		{"ignored process case insensitive", PortInfo{Port: 8080, PID: 4242, Name: "ELECTRON.EXE"}, true},
+		{"ignored process stem", PortInfo{Port: 8080, PID: 4242, Exe: `C:\Program Files\Docker\Docker Desktop.exe`}, true},
+		{"not ignored", PortInfo{Port: 3001, PID: 4242, Name: "node.exe"}, false},
+		{"empty process name", PortInfo{Port: 8080, PID: 4242}, false},
+	}
+	for _, tt := range tests {
+		got := isIgnored(tt.info, cfg)
+		if got != tt.want {
+			t.Errorf("%s: isIgnored = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if isIgnored(PortInfo{Port: 5173}, UserConfig{}) {
+		t.Error("empty config ignored a port")
+	}
+
+	// A hidden row can still be protected: ignoring is not an exemption.
+	resetUserConfigCache(t)
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	path := userConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("protect_ports = [5432]\nignore_ports = [5432]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := PortInfo{Port: 5432, PID: 4242, Name: "postgres.exe"}
+	if !isIgnored(p, loadUserConfig()) || protectReason(p) == "" {
+		t.Error("ignored protected port lost its protection")
+	}
+}
+
 func TestProtectReasonUserRules(t *testing.T) {
 	resetUserConfigCache(t)
 	dir := t.TempDir()

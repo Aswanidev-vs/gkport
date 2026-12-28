@@ -322,6 +322,22 @@ func matchProcess(info PortInfo, pattern string) bool {
 	return false
 }
 
+// isIgnored reports whether a configured rule hides this row from view. Hiding a
+// row grants no kill permission; protection is decided separately.
+func isIgnored(p PortInfo, cfg UserConfig) bool {
+	for _, port := range cfg.IgnorePorts {
+		if port == p.Port {
+			return true
+		}
+	}
+	for _, proc := range cfg.IgnoreProcesses {
+		if matchProcess(p, proc) {
+			return true
+		}
+	}
+	return false
+}
+
 func userProtectReason(info PortInfo, cfg UserConfig) string {
 	var reasons []string
 	for _, port := range cfg.ProtectPorts {
