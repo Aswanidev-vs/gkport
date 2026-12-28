@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -11,37 +12,73 @@ import (
 )
 
 func scanListeningPorts() ([]PortInfo, error) {
-	conns, err := net.Connections("tcp")
-	if err != nil {
-		return nil, fmt.Errorf("failed to get connections: %w", err)
+	return scanListeningPortsWith("tcp")
+}
+
+type portKey struct {
+	port     int
+	protocol string
+}
+
+func listeningSocket(proto string, conn net.ConnectionStat) bool {
+	if conn.Laddr.Port == 0 {
+		return false
+	}
+	if proto == "tcp" {
+		return conn.Status == "LISTEN"
+	}
+	// Unconnected UDP sockets are the ones bound to a local port.
+	return conn.Raddr.IP == "" && conn.Raddr.Port == 0
+}
+
+func scanListeningPortsWith(protocol string) ([]PortInfo, error) {
+	proto := strings.ToLower(strings.TrimSpace(protocol))
+	if proto == "" {
+		proto = "tcp"
+	}
+	var protos []string
+	switch proto {
+	case "tcp", "udp":
+		protos = []string{proto}
+	case "all":
+		protos = []string{"tcp", "udp"}
+	default:
+		return nil, fmt.Errorf("unsupported protocol %q", protocol)
 	}
 
-	portMap := make(map[int]PortInfo)
-	for _, conn := range conns {
-		if conn.Status != "LISTEN" || conn.Laddr.Port == 0 {
-			continue
+	portMap := make(map[portKey]PortInfo)
+	for _, p := range protos {
+		conns, err := net.Connections(p)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get %s connections: %w", p, err)
 		}
-
-		portNum := int(conn.Laddr.Port)
-		info := PortInfo{
-			Port:     portNum,
-			Protocol: "tcp",
-			PID:      conn.Pid,
-			BindAddr: conn.Laddr.IP,
-		}
-
-		if info.PID > 0 {
-			if proc, err := process.NewProcess(info.PID); err == nil {
-				fillProcessInfo(&info, proc)
+		for _, conn := range conns {
+			if !listeningSocket(p, conn) {
+				continue
 			}
-		}
 
-		// Dual-stack servers listen on IPv4 and IPv6; keep the entry whose PID
-		// we could resolve so the port stays actionable.
-		if previous, ok := portMap[portNum]; ok && previous.PID > 0 {
-			continue
+			portNum := int(conn.Laddr.Port)
+			key := portKey{port: portNum, protocol: p}
+			info := PortInfo{
+				Port:     portNum,
+				Protocol: p,
+				PID:      conn.Pid,
+				BindAddr: conn.Laddr.IP,
+			}
+
+			if info.PID > 0 {
+				if proc, err := process.NewProcess(info.PID); err == nil {
+					fillProcessInfo(&info, proc)
+				}
+			}
+
+			// Dual-stack servers listen on IPv4 and IPv6; keep the entry whose PID
+			// we could resolve so the port stays actionable.
+			if previous, ok := portMap[key]; ok && previous.PID > 0 {
+				continue
+			}
+			portMap[key] = info
 		}
-		portMap[portNum] = info
 	}
 
 	ports := make([]PortInfo, 0, len(portMap))
@@ -54,7 +91,10 @@ func scanListeningPorts() ([]PortInfo, error) {
 	}
 
 	sort.Slice(ports, func(i, j int) bool {
-		return ports[i].Port < ports[j].Port
+		if ports[i].Port != ports[j].Port {
+			return ports[i].Port < ports[j].Port
+		}
+		return ports[i].Protocol < ports[j].Protocol
 	})
 
 	return ports, nil
@@ -121,7 +161,11 @@ func scanDevPorts() ([]PortInfo, error) {
 }
 
 func findListeningPort(portNum int) (*PortInfo, error) {
-	ports, err := scanListeningPorts()
+	return findListeningPortWith(portNum, "tcp")
+}
+
+func findListeningPortWith(portNum int, protocol string) (*PortInfo, error) {
+	ports, err := scanListeningPortsWith(protocol)
 	if err != nil {
 		return nil, err
 	}
