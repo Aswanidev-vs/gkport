@@ -456,9 +456,12 @@ func fillProcessInfo(info *PortInfo, proc *process.Process) {
 
 // scanPortsCmd runs a full rescan off the UI thread and reports it through
 // portsMsg, so a kill does not freeze the frame that confirms it.
-func scanPortsCmd(sortKey string) tea.Cmd {
+func scanPortsCmd(sortKey, protocol string) tea.Cmd {
+	if protocol == "" {
+		protocol = "tcp"
+	}
 	return func() tea.Msg {
-		ports, err := scanListeningPorts()
+		ports, err := scanListeningPortsWith(protocol)
 		if err != nil {
 			return portsMsg{err: err}
 		}

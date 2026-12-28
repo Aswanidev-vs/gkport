@@ -113,6 +113,10 @@ func waitPortGone(portNum int, timeout time.Duration) {
 }
 
 func killPortByNumber(portNum int) (*PortInfo, error) {
+	return killPortByNumberOpts(portNum, false, false)
+}
+
+func killPortByNumberOpts(portNum int, graceful, tree bool) (*PortInfo, error) {
 	info, err := findListeningPort(portNum)
 	if err != nil {
 		return nil, err
@@ -126,7 +130,7 @@ func killPortByNumber(portNum int) (*PortInfo, error) {
 	if info.Protected {
 		return nil, fmt.Errorf("port %d is protected: %s", info.Port, info.ProtectReason)
 	}
-	if err := killPID(info.PID); err != nil {
+	if err := killProcess(info.PID, graceful, tree); err != nil {
 		return nil, err
 	}
 	_ = appendKillHistory(KillRecord{Port: info.Port, PID: info.PID, Name: info.Name, Cmdline: info.Cmdline, CWD: info.CWD, Exe: info.Exe, Time: time.Now().Format(time.RFC3339)})
@@ -171,15 +175,29 @@ func readYesNo(prompt string) bool {
 	return strings.EqualFold(strings.TrimSpace(confirm), "y")
 }
 
+// confirmOrDie prompts unless autoYes. Without a terminal and without -y it refuses
+// loudly and exits with exitBlocked, because a kill must never be silent.
+func confirmOrDie(prompt string, autoYes, dryRun bool) bool {
+	if autoYes || dryRun {
+		return true
+	}
+	if !isTerminal(os.Stdin) || !isTerminal(os.Stdout) {
+		color.Red("confirmation needs a terminal; use -y to bypass")
+		os.Exit(exitBlocked)
+	}
+	return readYesNo(prompt)
+}
+
 // killPortNumbers resolves each requested port and kills the unprotected ones,
 // refusing protected ports loudly. Exits 1 when nothing ended up killable.
 func killPortNumbers(portNums []int, autoYes, dryRun, graceful, tree bool) {
 	var targets []PortInfo
+	refused := 0
 	for _, portNum := range portNums {
 		info, err := findListeningPort(portNum)
 		if err != nil {
 			color.Red("Error: %v", err)
-			os.Exit(1)
+			os.Exit(exitNothing)
 		}
 		if info == nil {
 			color.Yellow("Port %d is not currently listening.", portNum)
@@ -187,20 +205,24 @@ func killPortNumbers(portNums []int, autoYes, dryRun, graceful, tree bool) {
 		}
 		if info.Protected {
 			color.Red("⚠ Refusing to kill port %d: %s.", info.Port, info.ProtectReason)
+			refused++
 			continue
 		}
 		targets = append(targets, *info)
 	}
 	if len(targets) == 0 {
-		os.Exit(1)
+		if refused > 0 {
+			os.Exit(exitBlocked)
+		}
+		os.Exit(exitNothing)
 	}
 
 	printPorts(targets)
-	if !autoYes && !dryRun && !readYesNo(fmt.Sprintf("Kill %d port(s)", len(targets))) {
-		return
+	if !confirmOrDie(fmt.Sprintf("Kill %d port(s)", len(targets)), autoYes, dryRun) {
+		os.Exit(exitBlocked)
 	}
 	if killPorts(targets, dryRun, graceful, tree) > 0 {
-		os.Exit(1)
+		os.Exit(exitBlocked)
 	}
 }
 
@@ -209,22 +231,32 @@ func killPortNumbers(portNums []int, autoYes, dryRun, graceful, tree bool) {
 func killByName(name string, ports []PortInfo, autoYes, dryRun, graceful, tree bool) {
 	name = strings.TrimSpace(name)
 	var matched []PortInfo
+	refused := 0
 	for _, p := range ports {
-		if strings.EqualFold(strings.TrimSpace(p.Name), name) {
-			matched = append(matched, p)
+		if !strings.EqualFold(strings.TrimSpace(p.Name), name) {
+			continue
 		}
+		if p.Protected {
+			refused++
+			continue
+		}
+		matched = append(matched, p)
 	}
 	if len(matched) == 0 {
+		if refused > 0 {
+			color.Yellow("No killable port is owned by a process named %q (%d protected).", name, refused)
+			os.Exit(exitBlocked)
+		}
 		color.Yellow("No listening port is owned by a process named %q.", name)
-		os.Exit(1)
+		os.Exit(exitNothing)
 	}
 
 	printPorts(matched)
-	if !autoYes && !dryRun && !readYesNo(fmt.Sprintf("Kill %d port(s) owned by %q", len(matched), name)) {
-		return
+	if !confirmOrDie(fmt.Sprintf("Kill %d port(s) owned by %q", len(matched), name), autoYes, dryRun) {
+		os.Exit(exitBlocked)
 	}
 	if killPorts(matched, dryRun, graceful, tree) > 0 {
-		os.Exit(1)
+		os.Exit(exitBlocked)
 	}
 }
 
