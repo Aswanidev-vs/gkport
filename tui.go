@@ -74,7 +74,11 @@ func (m model) columnHeader() string {
 func (m model) renderRow(p PortInfo, selected bool) string {
 	port := fmt.Sprintf("%*d", portW, p.Port)
 	pid := fmt.Sprintf("%*d", pidW, p.PID)
-	name := padRight(shortName(p), nameW)
+	displayName := shortName(p)
+	if p.Container != "" {
+		displayName += " [" + p.Container + "]"
+	}
+	name := padRight(displayName, nameW)
 
 	extra := ""
 	if m.showPath {
@@ -190,10 +194,17 @@ func (m model) protectionLine() string {
 		return ""
 	}
 	visible := m.visiblePorts()
-	if m.cursor >= len(visible) || !visible[m.cursor].Protected {
+	if m.cursor >= len(visible) {
 		return ""
 	}
-	return noticeStyle.Render(protectedNotice(visible[m.cursor]))
+	p := visible[m.cursor]
+	if p.Protected {
+		return noticeStyle.Render(protectedNotice(p))
+	}
+	if note := exposureNote(p); note != "" {
+		return noticeStyle.Render(note)
+	}
+	return ""
 }
 
 func hintLine(mode appMode, filtering bool) string {
@@ -484,11 +495,56 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = "process details " + onOff(m.showInfo)
 		return m, nil
 	case "esc":
+		if len(m.marked) > 0 {
+			m.marked = make(map[int]int32)
+			m.pendingBatch = nil
+			m.status = "Marks cleared."
+			return m, nil
+		}
 		if m.filter != "" {
 			m.filter = ""
 			m.clampCursor()
 			m.status = "Filter cleared."
 		}
+		return m, nil
+	case "r":
+		if m.scanning {
+			return m, nil
+		}
+		m.scanning = true
+		m.status = "Rescanning…"
+		return m, scanPortsCmd(m.sortKey)
+	case " ":
+		if len(visible) == 0 {
+			return m, nil
+		}
+		sel := visible[m.cursor]
+		if sel.Protected {
+			return m, nil
+		}
+		if _, ok := m.marked[sel.Port]; ok {
+			delete(m.marked, sel.Port)
+		} else {
+			m.marked[sel.Port] = sel.PID
+		}
+		m.status = fmt.Sprintf("%d marked", len(m.marked))
+		return m, nil
+	case "ctrl+a":
+		for _, p := range visible {
+			if p.Protected {
+				continue
+			}
+			m.marked[p.Port] = p.PID
+		}
+		m.status = fmt.Sprintf("%d marked", len(m.marked))
+		return m, nil
+	case "c":
+		m.showCWD = !m.showCWD
+		m.status = "working directory " + onOff(m.showCWD)
+		return m, nil
+	case "b":
+		m.showBind = !m.showBind
+		m.status = "bind address " + onOff(m.showBind)
 		return m, nil
 	case "s":
 		m.cycleSort()
@@ -508,6 +564,30 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		if len(visible) == 0 {
 			m.status = m.emptyText()
+			return m, nil
+		}
+		// Batch kill when rows are marked.
+		if len(m.marked) > 0 {
+			var targets []PortInfo
+			for _, p := range visible {
+				if _, ok := m.marked[p.Port]; ok {
+					targets = append(targets, p)
+				}
+			}
+			if len(targets) == 0 {
+				m.status = "nothing marked"
+				return m, nil
+			}
+			for _, t := range targets {
+				if r := protectReason(t); r != "" {
+					m.status = "refused: " + r
+					return m, nil
+				}
+			}
+			m.selected = &targets[0]
+			m.pendingBatch = targets
+			m.mode = modeConfirm
+			m.status = ""
 			return m, nil
 		}
 		selected := visible[m.cursor]
