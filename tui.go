@@ -28,12 +28,14 @@ func newModel(ports []PortInfo, sortKey string) model {
 	}
 
 	return model{
-		ports:     ports,
-		marked:    make(map[int]int32),
-		textInput: ti,
-		spinner:   spinner.New(spinner.WithSpinner(spinner.MiniDot)),
-		sortKey:   sortKey,
-		lastScan:  time.Now(),
+		ports:        ports,
+		marked:       make(map[int]int32),
+		textInput:    ti,
+		spinner:      spinner.New(spinner.WithSpinner(spinner.MiniDot)),
+		sortKey:      sortKey,
+		protocol:     "tcp",
+		refreshEvery: refreshInterval,
+		lastScan:     time.Now(),
 	}
 }
 
@@ -51,11 +53,22 @@ func (m model) visibleRows() int {
 
 // Column widths shared by the column header and every row so they cannot drift.
 const (
-	markerW = 2
-	portW   = 5
-	pidW    = 6
-	nameW   = 20
+	markerW    = 2
+	portW      = 5
+	groupPortW = 14
+	pidW       = 6
+	nameW      = 20
 )
+
+// formatPortList renders "3000,3001,3002" and truncates with an ellipsis when it
+// outgrows the grouped port column.
+func formatPortList(ports []int) string {
+	parts := make([]string, 0, len(ports))
+	for _, p := range ports {
+		parts = append(parts, strconv.Itoa(p))
+	}
+	return strings.Join(parts, ",")
+}
 
 func (m model) columnHeader() string {
 	label := func(name, key string) string {
@@ -63,6 +76,13 @@ func (m model) columnHeader() string {
 			return textStyle.Render(name)
 		}
 		return faintStyle.Render(name)
+	}
+	if m.grouped {
+		return "   " +
+			padLeft(label("PORTS", "port"), groupPortW) + " " +
+			padLeft(label("PID", "pid"), pidW) + "  " +
+			padRight(label("PROCESS", "name"), nameW) + "  " +
+			label("USER", "")
 	}
 	return "   " +
 		padLeft(label("PORT", "port"), portW) + " " +
@@ -73,6 +93,9 @@ func (m model) columnHeader() string {
 
 func (m model) renderRow(p PortInfo, selected bool) string {
 	port := fmt.Sprintf("%*d", portW, p.Port)
+	if m.grouped {
+		port = padLeft(ansi.Truncate(formatPortList(rowPorts(p)), groupPortW, "…"), groupPortW)
+	}
 	pid := fmt.Sprintf("%*d", pidW, p.PID)
 	displayName := shortName(p)
 	if p.Container != "" {
@@ -106,7 +129,7 @@ func (m model) renderRow(p PortInfo, selected bool) string {
 	}
 
 	marker, base, portColumn := "  ", textStyle, accentStyle
-	if _, ok := m.marked[p.Port]; ok {
+	if m.rowMarked(p) {
 		marker = markerCell("●", accentStyle)
 	}
 	if p.Protected {
@@ -134,12 +157,26 @@ func (m model) emptyText() string {
 	return "nothing is listening on TCP"
 }
 
+// pendingPID reports the PID shown in the confirm line: for a batch it is the
+// first target's PID, otherwise the selected row's.
+func (m model) pendingPID() int32 {
+	if len(m.pendingBatch) > 0 {
+		return m.pendingBatch[0].PID
+	}
+	if m.selected != nil {
+		return m.selected.PID
+	}
+	return 0
+}
+
 func (m model) statusLine() string {
 	switch m.mode {
 	case modeCustomInput:
 		return accentStyle.Render("port") + "  " + m.textInput.View()
 	case modeFilter:
 		return accentStyle.Render("filter") + "  " + m.textInput.View()
+	case modeHelp:
+		return faintStyle.Render("help — press any key to close")
 	case modeConfirm:
 		if m.killing {
 			return m.spinner.View() + "  " + dimStyle.Render(fmt.Sprintf("killing port %d (pid %d)…", m.selected.Port, m.selected.PID))
@@ -149,10 +186,18 @@ func (m model) statusLine() string {
 		}
 		label := fmt.Sprintf("kill port %d", m.selected.Port)
 		if len(m.pendingBatch) > 1 {
-			label = fmt.Sprintf("kill %d marked ports", len(m.pendingBatch))
+			if len(m.marked) > 0 {
+				label = fmt.Sprintf("kill %d marked ports", len(m.pendingBatch))
+			} else {
+				label = fmt.Sprintf("kill %d ports", len(m.pendingBatch))
+			}
 		}
-		return dangerStyle.Render(label) +
-			dimStyle.Render(fmt.Sprintf("   pid %d   %s   %s", m.selected.PID, shortName(*m.selected), m.selected.User))
+		context := fmt.Sprintf("   pid %d   %s   %s", m.pendingPID(), shortName(*m.selected), m.selected.User)
+		if m.selected.CWD != "" {
+			context += "   " + m.selected.CWD
+		}
+		context += "   " + shortCmdline(*m.selected)
+		return dangerStyle.Render(label) + dimStyle.Render(context)
 	}
 	if m.status != "" {
 		return dimStyle.Render(m.status)
@@ -207,6 +252,25 @@ func (m model) protectionLine() string {
 	return ""
 }
 
+func helpLines() []string {
+	return []string{
+		"gkport keys",
+		"",
+		"↑/k ↓/j       move selection          Home/g  End/G   first / last",
+		"PgUp/PgDn     page                     mouse   wheel scroll, click row, double-click kill",
+		"space         mark row for batch      Ctrl+A  mark every killable row",
+		"Enter         kill marked rows, or the highlighted row",
+		"y / other     confirm / cancel the kill prompt",
+		"/             live filter (↑/↓ recalls history)",
+		"a             look up and kill a custom port",
+		"r             rescan now              s       cycle sort: port → pid → name → cpu → mem → uptime",
+		"p  c  b  i    toggle path, cwd, bind address, process details",
+		"x             group ports by process  f       restrict to current project",
+		"t             kill whole process tree Esc     clear marks or active filter",
+		"q / Ctrl+C    quit",
+	}
+}
+
 func hintLine(mode appMode, filtering bool) string {
 	type hint struct{ key, label string }
 	var hints []hint
@@ -214,13 +278,16 @@ func hintLine(mode appMode, filtering bool) string {
 	case modeCustomInput:
 		hints = []hint{{"enter", "lookup"}, {"esc", "back"}}
 	case modeFilter:
-		hints = []hint{{"enter", "apply"}, {"esc", "clear"}}
+		hints = []hint{{"enter", "apply"}, {"↑↓", "history"}, {"esc", "clear"}}
 	case modeConfirm:
 		hints = []hint{{"y", "confirm"}, {"any other", "cancel"}}
+	case modeHelp:
+		hints = []hint{{"any key", "close help"}}
 	default:
 		hints = []hint{
 			{"↑↓", "move"}, {"space", "mark"}, {"↵", "kill"}, {"/", "filter"}, {"a", "port"},
-			{"r", "refresh"}, {"p", "path"}, {"c", "cwd"}, {"b", "bind"}, {"i", "info"}, {"s", "sort"}, {"q", "quit"},
+			{"r", "refresh"}, {"p", "path"}, {"c", "cwd"}, {"b", "bind"}, {"i", "info"},
+			{"s", "sort"}, {"x", "group"}, {"f", "project"}, {"t", "tree"}, {"?", "help"}, {"q", "quit"},
 		}
 		if filtering {
 			hints = append(hints, hint{"esc", "clear filter"})
@@ -233,24 +300,112 @@ func hintLine(mode appMode, filtering bool) string {
 	return strings.Join(parts, "   ")
 }
 
-// visiblePorts applies the live filter over the scanned ports; navigation and
-// rendering both operate on this slice.
+// visiblePorts applies the project scope, the live filter, and optional grouping;
+// navigation and rendering both operate on this slice.
 func (m model) visiblePorts() []PortInfo {
-	if m.filter == "" {
-		return m.ports
-	}
-	f := strings.ToLower(m.filter)
-	out := make([]PortInfo, 0, len(m.ports))
-	for _, p := range m.ports {
-		if strings.Contains(strings.ToLower(shortName(p)), f) ||
-			strings.Contains(strings.ToLower(shortCmdline(p)), f) ||
-			strings.Contains(strings.ToLower(p.User), f) ||
-			strings.Contains(strconv.Itoa(int(p.PID)), f) ||
-			strings.Contains(strconv.Itoa(p.Port), f) {
-			out = append(out, p)
+	rows := m.ports
+	if m.projectOnly && m.projectRoot != "" {
+		if scoped := filterProject(rows, m.projectRoot); len(scoped) > 0 {
+			rows = scoped
 		}
 	}
+	if m.filter != "" {
+		f := strings.ToLower(m.filter)
+		out := make([]PortInfo, 0, len(rows))
+		for _, p := range rows {
+			if strings.Contains(strings.ToLower(shortName(p)), f) ||
+				strings.Contains(strings.ToLower(shortCmdline(p)), f) ||
+				strings.Contains(strings.ToLower(p.User), f) ||
+				strings.Contains(strconv.Itoa(int(p.PID)), f) ||
+				strings.Contains(strconv.Itoa(p.Port), f) {
+				out = append(out, p)
+			}
+		}
+		rows = out
+	}
+	if m.grouped {
+		return groupPorts(rows)
+	}
+	return rows
+}
+
+// groupPorts collapses rows sharing a PID into one row listing every port. Rows
+// with no resolvable PID stay separate so an unknown owner cannot merge with
+// another unknown owner. A group is protected if any member is protected.
+func groupPorts(rows []PortInfo) []PortInfo {
+	index := make(map[int32]int)
+	out := make([]PortInfo, 0, len(rows))
+	for _, p := range rows {
+		if p.PID <= 0 {
+			cp := p
+			cp.Ports = []int{p.Port}
+			out = append(out, cp)
+			continue
+		}
+		if at, ok := index[p.PID]; ok {
+			out[at].Ports = append(out[at].Ports, p.Port)
+			if p.Protected && !out[at].Protected {
+				out[at].Protected = true
+				out[at].ProtectReason = p.ProtectReason
+			}
+			continue
+		}
+		cp := p
+		cp.Ports = []int{p.Port}
+		index[p.PID] = len(out)
+		out = append(out, cp)
+	}
+	for i := range out {
+		sortInts(out[i].Ports)
+		out[i].Port = out[i].Ports[0]
+	}
 	return out
+}
+
+func sortInts(v []int) {
+	for i := 1; i < len(v); i++ {
+		for j := i; j > 0 && v[j] < v[j-1]; j-- {
+			v[j], v[j-1] = v[j-1], v[j]
+		}
+	}
+}
+
+// rowPorts returns the ports a visible row covers (grouped rows cover several).
+func rowPorts(p PortInfo) []int {
+	if len(p.Ports) > 0 {
+		return p.Ports
+	}
+	return []int{p.Port}
+}
+
+// groupMembers expands a grouped row back into its underlying per-port rows.
+func (m model) groupMembers(p PortInfo) []PortInfo {
+	if len(p.Ports) <= 1 {
+		return []PortInfo{p}
+	}
+	want := make(map[int]bool, len(p.Ports))
+	for _, port := range p.Ports {
+		want[port] = true
+	}
+	var out []PortInfo
+	for _, row := range m.ports {
+		if want[row.Port] && row.PID == p.PID {
+			out = append(out, row)
+		}
+	}
+	if len(out) == 0 {
+		return []PortInfo{p}
+	}
+	return out
+}
+
+func (m model) rowMarked(p PortInfo) bool {
+	for _, port := range rowPorts(p) {
+		if _, ok := m.marked[port]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *model) clampCursor() {
@@ -303,6 +458,12 @@ func (m *model) cycleSort() {
 		m.sortKey = "pid"
 	case "pid":
 		m.sortKey = "name"
+	case "name":
+		m.sortKey = "cpu"
+	case "cpu":
+		m.sortKey = "mem"
+	case "mem":
+		m.sortKey = "uptime"
 	default:
 		m.sortKey = "port"
 	}
@@ -315,8 +476,17 @@ func cpuTickCmd() tea.Cmd {
 	return tea.Tick(2*time.Second, func(time.Time) tea.Msg { return cpuTickMsg{} })
 }
 
+// refreshCmd uses the per-model interval when --refresh set one.
+func (m model) refreshCmd() tea.Cmd {
+	d := m.refreshEvery
+	if d <= 0 {
+		d = refreshInterval
+	}
+	return tea.Tick(d, func(time.Time) tea.Msg { return refreshTickMsg{} })
+}
+
 func (m model) Init() tea.Cmd {
-	cmds := []tea.Cmd{refreshTickCmd()}
+	cmds := []tea.Cmd{m.refreshCmd()}
 	if m.cache != nil {
 		cmds = append(cmds, cpuTickCmd())
 	}
@@ -341,14 +511,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateConfirm(msg)
 		case modeFilter:
 			return m.updateFilter(msg)
+		case modeHelp:
+			// Any key closes the help overlay.
+			m.mode = modeBrowse
+			return m, nil
 		}
 	case tea.MouseMsg:
-		// Only the wheel is bound; without it a mouse-driven terminal gives no
-		// way to scroll the list at all.
 		if msg.Action != tea.MouseActionPress {
 			return m, nil
 		}
-		if m.mode == modeConfirm || m.mode == modeFilter || m.mode == modeCustomInput {
+		if m.mode != modeBrowse {
 			return m, nil
 		}
 		visible := m.visiblePorts()
@@ -357,10 +529,29 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = max(0, m.cursor-1)
 		case tea.MouseButtonWheelDown:
 			m.cursor = max(0, min(len(visible)-1, m.cursor+1))
+		case tea.MouseButtonLeft:
+			// List starts below title, rule, and column header (view line index 3).
+			rows := m.visibleRows()
+			start := max(0, m.cursor-rows+1)
+			idx := start + msg.Y - 3
+			if idx < 0 || idx >= len(visible) {
+				return m, nil
+			}
+			now := time.Now()
+			sameRow := m.lastClickPort == visible[idx].Port && now.Sub(m.lastClickAt) < 400*time.Millisecond
+			m.cursor = idx
+			m.lastClickPort = visible[idx].Port
+			m.lastClickAt = now
+			m.status = ""
+			if sameRow && !visible[idx].Protected {
+				selected := visible[idx]
+				m.selected = &selected
+				m.mode = modeConfirm
+				m.pendingBatch = m.groupMembers(selected)
+			}
 		default:
 			return m, nil
 		}
-		m.status = ""
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.height = msg.Height
@@ -383,11 +574,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.status = msg.message
 		m.scanning = true
-		return m, scanPortsCmd(m.sortKey)
+		return m, scanPortsCmd(m.sortKey, m.protocol)
 	case refreshTickMsg:
 		// Re-arm before anything can bail out: the heartbeat has to survive a
 		// skipped beat.
-		cmd := refreshTickCmd()
+		cmd := m.refreshCmd()
 		if m.killing || m.mode == modeConfirm {
 			return m, cmd
 		}
@@ -399,7 +590,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		m.scanning = true
-		return m, tea.Batch(cmd, scanPortsCmd(m.sortKey))
+		return m, tea.Batch(cmd, scanPortsCmd(m.sortKey, m.protocol))
 	case cpuTickMsg:
 		cmd := cpuTickCmd()
 		if m.cache == nil {
@@ -513,7 +704,7 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.scanning = true
 		m.status = "Rescanning…"
-		return m, scanPortsCmd(m.sortKey)
+		return m, scanPortsCmd(m.sortKey, m.protocol)
 	case " ":
 		if len(visible) == 0 {
 			return m, nil
@@ -522,10 +713,23 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if sel.Protected {
 			return m, nil
 		}
-		if _, ok := m.marked[sel.Port]; ok {
-			delete(m.marked, sel.Port)
-		} else {
-			m.marked[sel.Port] = sel.PID
+		already := m.rowMarked(sel)
+		for _, port := range rowPorts(sel) {
+			if already {
+				delete(m.marked, port)
+			} else {
+				m.marked[port] = sel.PID
+			}
+		}
+		// Marking a grouped row marks every member port it covers.
+		if m.grouped {
+			for _, member := range m.groupMembers(sel) {
+				if already {
+					delete(m.marked, member.Port)
+				} else {
+					m.marked[member.Port] = member.PID
+				}
+			}
 		}
 		m.status = fmt.Sprintf("%d marked", len(m.marked))
 		return m, nil
@@ -534,7 +738,12 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if p.Protected {
 				continue
 			}
-			m.marked[p.Port] = p.PID
+			for _, port := range rowPorts(p) {
+				m.marked[port] = p.PID
+			}
+			for _, member := range m.groupMembers(p) {
+				m.marked[member.Port] = member.PID
+			}
 		}
 		m.status = fmt.Sprintf("%d marked", len(m.marked))
 		return m, nil
@@ -546,13 +755,38 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.showBind = !m.showBind
 		m.status = "bind address " + onOff(m.showBind)
 		return m, nil
+	case "x":
+		m.grouped = !m.grouped
+		m.status = "grouped view " + onOff(m.grouped)
+		m.clampCursor()
+		return m, nil
+	case "f":
+		root := projectRoot(".")
+		if len(filterProject(m.ports, root)) == 0 {
+			m.status = "no listening port belongs to this project — showing all"
+			return m, nil
+		}
+		m.projectRoot = root
+		m.projectOnly = !m.projectOnly
+		m.status = "project filter " + onOff(m.projectOnly)
+		m.clampCursor()
+		return m, nil
+	case "t":
+		m.treeKill = !m.treeKill
+		m.status = "tree kill " + onOff(m.treeKill)
+		return m, nil
+	case "?":
+		m.mode = modeHelp
+		m.status = ""
+		return m, nil
 	case "s":
 		m.cycleSort()
 		return m, nil
 	case "/":
 		m.mode = modeFilter
 		m.textInput.SetValue("")
-		m.textInput.Placeholder = "Filter by port, name, or command…"
+		m.filterHistIdx = len(m.filterHistory)
+		m.textInput.Placeholder = "Filter by port, name, or command… (↑ history)"
 		m.textInput.Focus()
 		return m, textinput.Blink
 	case "a":
@@ -569,9 +803,13 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// Batch kill when rows are marked.
 		if len(m.marked) > 0 {
 			var targets []PortInfo
+			seen := make(map[int]bool)
 			for _, p := range visible {
-				if _, ok := m.marked[p.Port]; ok {
-					targets = append(targets, p)
+				for _, member := range m.groupMembers(p) {
+					if _, ok := m.marked[member.Port]; ok && !seen[member.Port] {
+						seen[member.Port] = true
+						targets = append(targets, member)
+					}
 				}
 			}
 			if len(targets) == 0 {
@@ -594,7 +832,9 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if selected.Protected {
 			return m, nil
 		}
+		members := m.groupMembers(selected)
 		m.selected = &selected
+		m.pendingBatch = members
 		m.mode = modeConfirm
 		m.status = ""
 	}
@@ -612,16 +852,43 @@ func (m model) updateFilter(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = ""
 		return m, nil
 	case "enter":
+		q := strings.TrimSpace(m.textInput.Value())
+		if q != "" && (len(m.filterHistory) == 0 || m.filterHistory[len(m.filterHistory)-1] != q) {
+			m.filterHistory = append(m.filterHistory, q)
+		}
 		m.mode = modeBrowse
 		m.textInput.Blur()
 		m.status = ""
 		m.clampCursor()
+		return m, nil
+	case "up":
+		if len(m.filterHistory) > 0 {
+			if m.filterHistIdx >= len(m.filterHistory) || m.filterHistIdx < 0 {
+				m.filterHistIdx = len(m.filterHistory) - 1
+			} else if m.filterHistIdx > 0 {
+				m.filterHistIdx--
+			}
+			q := m.filterHistory[m.filterHistIdx]
+			m.textInput.SetValue(q)
+			m.filter = q
+			m.clampCursor()
+		}
+		return m, nil
+	case "down":
+		if len(m.filterHistory) > 0 && m.filterHistIdx >= 0 && m.filterHistIdx < len(m.filterHistory)-1 {
+			m.filterHistIdx++
+			q := m.filterHistory[m.filterHistIdx]
+			m.textInput.SetValue(q)
+			m.filter = q
+			m.clampCursor()
+		}
 		return m, nil
 	}
 
 	var cmd tea.Cmd
 	m.textInput, cmd = m.textInput.Update(msg)
 	m.filter = strings.TrimSpace(m.textInput.Value())
+	m.filterHistIdx = len(m.filterHistory)
 	m.clampCursor()
 	return m, cmd
 }
@@ -677,8 +944,9 @@ func (m model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.killing = true
 		if len(m.pendingBatch) > 0 {
 			targets := m.pendingBatch
+			tree := m.treeKill
 			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-				killed, failed, err := killBatch(targets, false, false, false)
+				killed, failed, err := killBatch(targets, false, false, tree)
 				if err != nil {
 					return killResultMsg{err: err, ports: portsOf(targets)}
 				}
@@ -690,8 +958,9 @@ func (m model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 		portNum := m.selected.Port
+		tree := m.treeKill
 		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-			info, err := killPortByNumber(portNum)
+			info, err := killPortByNumberOpts(portNum, false, tree)
 			if err != nil {
 				return killResultMsg{err: err, port: portNum}
 			}
@@ -722,7 +991,11 @@ func (m model) View() string {
 	// The list region always occupies exactly `rows` lines, so entering filter or
 	// confirm mode never nudges the content under the cursor.
 	list := make([]string, 0, rows)
-	if len(visible) == 0 {
+	if m.mode == modeHelp {
+		for _, line := range helpLines() {
+			list = append(list, dimStyle.Render("  "+line))
+		}
+	} else if len(visible) == 0 {
 		list = append(list, dimStyle.Render("  "+m.emptyText()))
 	} else {
 		start := max(0, m.cursor-rows+1)
@@ -775,8 +1048,11 @@ func (m model) titleLine(visible []PortInfo) string {
 	return left + strings.Repeat(" ", gap) + right
 }
 
-func runInteractive(ports []PortInfo, sortKey string) error {
+func runInteractive(ports []PortInfo, sortKey, protocol string) error {
 	m := newModel(ports, sortKey)
+	if protocol != "" {
+		m.protocol = protocol
+	}
 	m.cache = &ProcCache{}
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()

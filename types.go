@@ -31,6 +31,7 @@ type PortInfo struct {
 	Protected     bool    `json:"protected"`
 	ProtectReason string  `json:"protect_reason,omitempty"`
 	Ignored       bool    `json:"-"`
+	Ports         []int   `json:"-"` // grouped view: all ports held by this PID
 }
 
 // Process exit codes so scripts can distinguish an outcome from a refusal.
@@ -185,6 +186,11 @@ type model struct {
 	showBind      bool
 	grouped       bool
 	projectOnly   bool
+	projectRoot   string
+	treeKill      bool
+	protocol      string
+	lastClickPort int
+	lastClickAt   time.Time
 	killing       bool
 	filter        string
 	filterHistory []string
