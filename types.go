@@ -47,7 +47,7 @@ var refreshInterval = 3 * time.Second
 
 // Overridden at build time by the release workflow:
 // go build -ldflags "-X main.version=v1.2.3".
-var version = "v0.5.0"
+var version = "v0.6.0"
 
 var commonDevPorts = []int{3000, 3001, 3002, 4000, 5000, 5001, 8000, 5173, 8001, 8080, 8081, 9000, 9090}
 

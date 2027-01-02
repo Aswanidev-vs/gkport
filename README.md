@@ -229,7 +229,7 @@ port,pid,name,user,protected,reason
 Run `gkport.exe` (or `gkport.exe --interactive`).
 
 ```
-gkport v0.5.0                                           18 killable   13 protected
+gkport v0.6.0                                           18 killable   13 protected
 ────────────────────────────────────────────────────────────────────────────────
     PORT    PID  PROCESS               USER
     135   2148  svchost.exe           NT AUTHORITY\SYSTEM
