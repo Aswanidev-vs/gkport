@@ -1,5 +1,7 @@
 # GKPort
 
+![gkport logo](docs/Logo.png)
+
 [![Go](https://img.shields.io/badge/Go-1.24.2-brightgreen.svg)](https://golang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml)
