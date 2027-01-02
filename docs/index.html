@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<!-- Keep ?v= on styles.css and script.js equal. Current: v=5 -->
-<link rel="stylesheet" href="styles.css?v=5">
+<!-- Keep ?v= on styles.css and script.js equal. Current: v=6 -->
+<link rel="stylesheet" href="styles.css?v=6">
 <script>
 /* Apply saved theme before first paint to prevent light-mode flash. */
 (function () {
@@ -40,6 +40,7 @@
       <a href="#guessing">Why</a>
       <a href="#proof">Simulated scan</a>
       <a href="#safety">Safety model</a>
+      <a href="#dashboard">Kill telemetry</a>
       <a href="#interfaces">Interfaces</a>
       <a href="#install">Install</a>
     </nav>
@@ -64,6 +65,7 @@
       <a href="#guessing">Why</a>
       <a href="#proof">Simulated scan</a>
       <a href="#safety">Safety model</a>
+      <a href="#dashboard">Kill telemetry</a>
       <a href="#interfaces">Interfaces</a>
       <a href="#install">Install</a>
       <a href="https://github.com/Aswanidev-vs/gkport" rel="noopener">GitHub Repository</a>
@@ -407,6 +409,71 @@
     </div>
   </section>
 
+  <!-- 4b. KILL TELEMETRY DASHBOARD -->
+  <section class="sect sect--alt" id="dashboard" aria-labelledby="dashboard-h">
+    <div class="wrap">
+      <header class="shead">
+        <span class="shead__n">04 · Kill telemetry</span>
+        <h2 id="dashboard-h">What gets killed most</h2>
+        <p class="shead__sub">A simulated dashboard of accumulated kill decisions. Every number below is generated sample data — no real process on your machine is counted.</p>
+      </header>
+
+      <div class="dash">
+        <div class="dash__stats">
+          <div class="stat">
+            <span class="stat__val" data-count="1284">0</span>
+            <span class="stat__lab">Simulated kills</span>
+          </div>
+          <div class="stat">
+            <span class="stat__val" data-count="9402">0</span>
+            <span class="stat__lab">Ports scanned</span>
+          </div>
+          <div class="stat">
+            <span class="stat__val" data-count="41" data-suffix="%">0</span>
+            <span class="stat__lab">Refusal rate</span>
+          </div>
+          <div class="stat">
+            <span class="stat__val" data-count="13">0</span>
+            <span class="stat__lab">Dev ports in <code>--kill-all</code></span>
+          </div>
+        </div>
+
+        <div class="dash__grid">
+          <div class="dash__card">
+            <h3 class="dash__card-h">Most killed ports</h3>
+            <ul class="bars" id="dash-ports">
+              <li data-bar="412" data-label="3000"><span class="bars__name">3000</span><span class="bars__track"><span class="bars__fill"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="287" data-label="5173"><span class="bars__name">5173</span><span class="bars__track"><span class="bars__fill"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="198" data-label="8080"><span class="bars__name">8080</span><span class="bars__track"><span class="bars__fill"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="156" data-label="3001"><span class="bars__name">3001</span><span class="bars__track"><span class="bars__fill"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="121" data-label="5000"><span class="bars__name">5000</span><span class="bars__track"><span class="bars__fill"></span></span><span class="bars__val">0</span></li>
+            </ul>
+          </div>
+
+          <div class="dash__card">
+            <h3 class="dash__card-h">Most killed processes</h3>
+            <ul class="bars" id="dash-procs">
+              <li data-bar="612" data-label="node.exe"><span class="bars__name">node.exe</span><span class="bars__track"><span class="bars__fill bars__fill--proc"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="203" data-label="python.exe"><span class="bars__name">python.exe</span><span class="bars__track"><span class="bars__fill bars__fill--proc"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="118" data-label="code.exe"><span class="bars__name">code.exe</span><span class="bars__track"><span class="bars__fill bars__fill--proc"></span></span><span class="bars__val">0</span></li>
+              <li data-bar="74" data-label="ng.exe"><span class="bars__name">ng.exe</span><span class="bars__track"><span class="bars__fill bars__fill--proc"></span></span><span class="bars__val">0</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="dash__live">
+          <div class="panel-head">
+            <span class="panel-head__lab panel-head__lab--accent">Live kill feed</span>
+            <span class="panel-head__meta">simulated · streaming</span>
+          </div>
+          <ul class="feed" id="dash-feed" aria-live="polite"></ul>
+        </div>
+
+        <p class="sect__note">All telemetry above is simulated sample data. gkport itself stores no usage metrics — <code>--json</code> output is the only machine-readable surface.</p>
+      </div>
+    </div>
+  </section>
+
   <!-- 5. USE IT YOUR WAY -->
   <section class="sect sect--alt" id="interfaces" aria-labelledby="interfaces-h">
     <div class="wrap">
@@ -581,6 +648,6 @@
 
 <p class="sr-only" id="copy-status" role="status" aria-live="polite"></p>
 
-<script src="script.js?v=5" defer></script>
+<script src="script.js?v=6" defer></script>
 </body>
 </html>
