@@ -146,7 +146,7 @@ kbd {
 .topbar__in { display: flex; align-items: center; gap: 24px; height: 72px; }
 .brand { display: inline-flex; align-items: center; gap: 11px; color: var(--text); text-decoration: none; flex-shrink: 0; }
 .brand:hover { text-decoration: none; color: var(--accent-bright); }
-.brand__mark { color: var(--accent); flex-shrink: 0; transition: transform var(--t-med) var(--ease); }
+.brand__mark { color: var(--accent); flex-shrink: 0; transition: transform var(--t-med) var(--ease); height: 22px; width: auto; object-fit: contain; }
 .brand:hover .brand__mark { transform: translateX(2px); }
 .brand__name {
   font-family: var(--font-display); font-weight: 700;
