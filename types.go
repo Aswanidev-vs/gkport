@@ -143,6 +143,7 @@ const (
 	modeConfirm
 	modeFilter
 	modeHelp
+	modeDashboard
 )
 
 type killResultMsg struct {
@@ -165,6 +166,7 @@ type cpuMsg struct {
 }
 
 type cpuTickMsg struct{}
+type dashboardTickMsg struct{}
 
 type model struct {
 	cache         *ProcCache
@@ -189,9 +191,10 @@ type model struct {
 	projectRoot   string
 	treeKill      bool
 	protocol      string
-	lastClickPort int
-	lastClickAt   time.Time
-	killing       bool
+	lastClickPort  int
+	lastClickAt    time.Time
+	dashboardAnim  float64
+	killing        bool
 	filter        string
 	filterHistory []string
 	filterHistIdx int

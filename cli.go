@@ -21,6 +21,93 @@ func isTerminal(f *os.File) bool {
 	return info.Mode()&os.ModeCharDevice != 0
 }
 
+func printDashboard() {
+	total, byPort, byProc, recent := killStats()
+	color.Cyan("gkport dashboard (kill telemetry)")
+	fmt.Printf("total kills: %d   unique ports: %d   unique processes: %d\n", total, len(byPort), len(byProc))
+	fmt.Println()
+	color.Cyan("most killed ports")
+	for _, e := range topPortEntries(byPort, 5) {
+		fmt.Printf("  %-6d %s %d\n", e.key, strings.Repeat("#", e.count), e.count)
+	}
+	fmt.Println()
+	color.Cyan("most killed processes")
+	for _, e := range topProcEntries(byProc, 5) {
+		fmt.Printf("  %-14s %s %d\n", e.key, strings.Repeat("#", e.count), e.count)
+	}
+	fmt.Println()
+	color.Cyan("recent kills (newest first)")
+	if len(recent) == 0 {
+		fmt.Println("  none yet")
+	} else {
+		for _, r := range recent {
+			fmt.Printf("  %-6d %-14s %s\n", r.Port, shortName(PortInfo{Name: r.Name}), r.Time)
+		}
+	}
+}
+
+func topPortEntries(m map[int]int, n int) []struct {
+	key   int
+	count int
+} {
+	type kv struct {
+		key   int
+		count int
+	}
+	items := make([]kv, 0, len(m))
+	for k, v := range m {
+		items = append(items, kv{k, v})
+	}
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].count > items[j-1].count; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+	if len(items) > n {
+		items = items[:n]
+	}
+	out := make([]struct {
+		key   int
+		count int
+	}, len(items))
+	for i := range items {
+		out[i].key = items[i].key
+		out[i].count = items[i].count
+	}
+	return out
+}
+
+func topProcEntries(m map[string]int, n int) []struct {
+	key   string
+	count int
+} {
+	type kv struct {
+		key   string
+		count int
+	}
+	items := make([]kv, 0, len(m))
+	for k, v := range m {
+		items = append(items, kv{k, v})
+	}
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].count > items[j-1].count; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+	if len(items) > n {
+		items = items[:n]
+	}
+	out := make([]struct {
+		key   string
+		count int
+	}, len(items))
+	for i := range items {
+		out[i].key = items[i].key
+		out[i].count = items[i].count
+	}
+	return out
+}
+
 func printPorts(ports []PortInfo) {
 	printPortsWith(ports, false, false)
 }
@@ -274,6 +361,7 @@ func runCLI() {
 	noColor := flag.Bool("no-color", false, "Disable coloured output")
 	pathsFlag := flag.Bool("paths", false, "Include each process's executable path in JSON")
 	doctorFlag := flag.Bool("doctor", false, "Print diagnostics (elevation, config, scan) and exit")
+	dashboardFlag := flag.Bool("dashboard", false, "Print a kill-history dashboard (most killed ports/processes) and exit")
 	undoFlag := flag.Bool("undo", false, "Relaunch the most recently killed process and exit")
 	showVersion := flag.Bool("version", false, "Print version and exit")
 	help := flag.Bool("help", false, "Show help")
@@ -348,6 +436,10 @@ func runCLI() {
 			fmt.Printf("scanned %d listening %s port(s)\n", len(ports), *protocol)
 		}
 		os.Exit(0)
+	}
+	if *dashboardFlag {
+		printDashboard()
+		os.Exit(exitOK)
 	}
 	if *undoFlag {
 		rec, err := undoKill()
