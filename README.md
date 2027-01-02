@@ -2,7 +2,7 @@
 
 ![gkport logo](docs/Logo.png)
 
-[![Go](https://img.shields.io/badge/Go-1.24.2-brightgreen.svg)](https://golang.org/)
+[![Go](https://img.shields.io/badge/Go-1.27.5-brightgreen.svg)](https://golang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml)
 [![Release](https://github.com/Aswanidev-vs/gkport/actions/workflows/release.yml/badge.svg)](https://github.com/Aswanidev-vs/gkport/releases/latest)
@@ -44,7 +44,7 @@ go install github.com/Aswanidev-vs/gkport@latest
 ```
 Installs `gkport` into `%GOPATH%\bin` (on your `PATH` by default).
 
-> Requires **Go 1.24.2+** (`go.mod` is pinned to that toolchain version).
+> Requires **Go 1.27.5+** (`go.mod` is pinned to that toolchain version).
 
 ### Prebuilt binaries
 Grab a binary from [**Releases**](https://github.com/Aswanidev-vs/gkport/releases):
