@@ -109,6 +109,7 @@ A plain `go build` leaves it as `dev`.
 | `gkport.exe --wait 8000 --timeout 30` | Block until port 8000 frees (exit 3 on timeout) |
 | `gkport.exe --doctor` | Print elevation, config and scan diagnostics |
 | `gkport.exe --undo` | Relaunch the most recently killed process |
+| `gkport.exe --dashboard` | Print a kill-history dashboard (most killed ports/processes) |
 | `gkport.exe --help` | Show help and the build version |
 | `gkport.exe --interactive` | Accepted for backwards compatibility — the TUI is already the default |
 
@@ -296,6 +297,7 @@ a garbled screen.
 | `b` | Toggle the bind-address column |
 | `i` | Toggle process details (uptime, memory, CPU%) |
 | `s` | Cycle sort order: port → pid → name |
+| `d` | Open the kill-history dashboard (animated bars) |
 | `q` or `Ctrl+C` | Quit (`Ctrl+C` works from every mode) |
 
 **Pro tip**: The `a` prompt looks up **any** listening TCP port system-wide
