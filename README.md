@@ -1,6 +1,8 @@
 # GKPort
 
-[![Go](https://img.shields.io/badge/Go-1.24.2-brightgreen.svg)](https://golang.org/)
+![gkport logo](docs/Logo.png)
+
+[![Go](https://img.shields.io/badge/Go-1.27.5-brightgreen.svg)](https://golang.org/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml/badge.svg)](https://github.com/Aswanidev-vs/gkport/actions/workflows/ci.yml)
 [![Release](https://github.com/Aswanidev-vs/gkport/actions/workflows/release.yml/badge.svg)](https://github.com/Aswanidev-vs/gkport/releases/latest)
@@ -42,7 +44,7 @@ go install github.com/Aswanidev-vs/gkport@latest
 ```
 Installs `gkport` into `%GOPATH%\bin` (on your `PATH` by default).
 
-> Requires **Go 1.24.2+** (`go.mod` is pinned to that toolchain version).
+> Requires **Go 1.27.5+** (`go.mod` is pinned to that toolchain version).
 
 ### Prebuilt binaries
 Grab a binary from [**Releases**](https://github.com/Aswanidev-vs/gkport/releases):
@@ -107,6 +109,7 @@ A plain `go build` leaves it as `dev`.
 | `gkport.exe --wait 8000 --timeout 30` | Block until port 8000 frees (exit 3 on timeout) |
 | `gkport.exe --doctor` | Print elevation, config and scan diagnostics |
 | `gkport.exe --undo` | Relaunch the most recently killed process |
+| `gkport.exe --dashboard` | Print a kill-history dashboard (most killed ports/processes) |
 | `gkport.exe --help` | Show help and the build version |
 | `gkport.exe --interactive` | Accepted for backwards compatibility — the TUI is already the default |
 
@@ -226,7 +229,7 @@ port,pid,name,user,protected,reason
 Run `gkport.exe` (or `gkport.exe --interactive`).
 
 ```
-gkport v0.5.0                                           18 killable   13 protected
+gkport v0.6.0                                           18 killable   13 protected
 ────────────────────────────────────────────────────────────────────────────────
     PORT    PID  PROCESS               USER
     135   2148  svchost.exe           NT AUTHORITY\SYSTEM
@@ -294,6 +297,7 @@ a garbled screen.
 | `b` | Toggle the bind-address column |
 | `i` | Toggle process details (uptime, memory, CPU%) |
 | `s` | Cycle sort order: port → pid → name |
+| `d` | Open the kill-history dashboard (animated bars) |
 | `q` or `Ctrl+C` | Quit (`Ctrl+C` works from every mode) |
 
 **Pro tip**: The `a` prompt looks up **any** listening TCP port system-wide

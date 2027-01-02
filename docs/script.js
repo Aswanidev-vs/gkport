@@ -357,5 +357,85 @@
       renderProof();
     });
   }
+  /* ---------- Kill telemetry dashboard ---------- */
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dashSection = document.getElementById('dashboard');
+
+  function animateNumber(el, target, suffix, duration) {
+    if (!el) return;
+    if (reducedMotion) { el.textContent = target + (suffix || ''); return; }
+    const start = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(target * eased) + (suffix || '');
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function runDashboard() {
+    document.querySelectorAll('.stat__val').forEach((el) => {
+      const target = Number(el.dataset.count || 0);
+      const suffix = el.dataset.suffix || '';
+      animateNumber(el, target, suffix, 1200);
+    });
+    document.querySelectorAll('.bars').forEach((list) => {
+      const items = Array.from(list.querySelectorAll('li'));
+      const max = Math.max(...items.map((li) => Number(li.dataset.bar || 0)), 1);
+      items.forEach((li, i) => {
+        const val = Number(li.dataset.bar || 0);
+        const fill = li.querySelector('.bars__fill');
+        const valEl = li.querySelector('.bars__val');
+        if (fill) {
+          const pct = (val / max) * 100;
+          if (reducedMotion) fill.style.width = pct + '%';
+          else setTimeout(() => { fill.style.width = pct + '%'; }, 120 + i * 90);
+        }
+        animateNumber(valEl, val, '', 900 + i * 80);
+      });
+    });
+  }
+
+  const FEED_ENTRIES = [
+    { port: 3000, proc: 'node.exe', verdict: 'KILLABLE' },
+    { port: 5173, proc: 'node.exe', verdict: 'KILLABLE' },
+    { port: 8080, proc: 'python.exe', verdict: 'KILLABLE' },
+    { port: 445, proc: 'System', verdict: 'DENIED' },
+    { port: 3001, proc: 'node.exe', verdict: 'KILLABLE' },
+    { port: 135, proc: 'svchost.exe', verdict: 'DENIED' },
+    { port: 8787, proc: 'code.exe', verdict: 'KILLABLE' },
+    { port: 1900, proc: 'svchost.exe', verdict: 'DENIED' },
+  ];
+  const feedEl = document.getElementById('dash-feed');
+  let feedIndex = 0;
+  function pushFeed() {
+    if (!feedEl) return;
+    const e = FEED_ENTRIES[feedIndex % FEED_ENTRIES.length];
+    feedIndex++;
+    const li = document.createElement('li');
+    const t = new Date().toLocaleTimeString('en-GB', { hour12: false });
+    li.innerHTML = `<span class="feed__port">:${esc(e.port)}</span><span class="feed__proc">${esc(e.proc)}</span><span class="feed__verdict ${e.verdict === 'DENIED' ? 't-warn' : 't-accent'}">${esc(e.verdict)}</span><span class="feed__time">${esc(t)}</span>`;
+    feedEl.insertBefore(li, feedEl.firstChild);
+    while (feedEl.children.length > 8) feedEl.removeChild(feedEl.lastChild);
+  }
+  if (feedEl) {
+    FEED_ENTRIES.slice(0, 4).reverse().forEach(() => pushFeed());
+    if (!reducedMotion) setInterval(pushFeed, 2400);
+  }
+
+  if (dashSection) {
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((en) => {
+          if (en.isIntersecting) { runDashboard(); io.unobserve(en.target); }
+        });
+      }, { threshold: 0.25 });
+      io.observe(dashSection);
+    } else {
+      runDashboard();
+    }
+  }
+
   renderProof();
 })();

@@ -287,7 +287,7 @@ func hintLine(mode appMode, filtering bool) string {
 		hints = []hint{
 			{"↑↓", "move"}, {"space", "mark"}, {"↵", "kill"}, {"/", "filter"}, {"a", "port"},
 			{"r", "refresh"}, {"p", "path"}, {"c", "cwd"}, {"b", "bind"}, {"i", "info"},
-			{"s", "sort"}, {"x", "group"}, {"f", "project"}, {"t", "tree"}, {"?", "help"}, {"q", "quit"},
+			{"s", "sort"}, {"x", "group"}, {"f", "project"}, {"t", "tree"}, {"d", "dashboard"}, {"?", "help"}, {"q", "quit"},
 		}
 		if filtering {
 			hints = append(hints, hint{"esc", "clear filter"})
@@ -515,6 +515,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Any key closes the help overlay.
 			m.mode = modeBrowse
 			return m, nil
+		case modeDashboard:
+			return m.updateDashboard(msg)
 		}
 	case tea.MouseMsg:
 		if msg.Action != tea.MouseActionPress {
@@ -606,6 +608,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.ports[i].CPUPercent = v
 				m.ports[i].CPUValid = true
 			}
+		}
+		return m, nil
+	case dashboardTickMsg:
+		if m.mode != modeDashboard {
+			return m, nil
+		}
+		if m.dashboardAnim < 1 {
+			m.dashboardAnim += 0.08
+			if m.dashboardAnim > 1 {
+				m.dashboardAnim = 1
+			}
+			return m, tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return dashboardTickMsg{} })
 		}
 		return m, nil
 	case portsMsg:
@@ -779,6 +793,11 @@ func (m model) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeHelp
 		m.status = ""
 		return m, nil
+	case "d":
+		m.mode = modeDashboard
+		m.dashboardAnim = 0
+		m.status = ""
+		return m, tea.Tick(50*time.Millisecond, func(time.Time) tea.Msg { return dashboardTickMsg{} })
 	case "s":
 		m.cycleSort()
 		return m, nil
@@ -975,9 +994,143 @@ func (m model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m model) updateDashboard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "q", "esc", "d":
+		m.mode = modeBrowse
+		m.status = ""
+		return m, nil
+	}
+	return m, nil
+}
+
+func topN(m map[int]int, n int) []struct {
+	Key   int
+	Count int
+} {
+	type kv struct {
+		Key   int
+		Count int
+	}
+	items := make([]kv, 0, len(m))
+	for k, v := range m {
+		items = append(items, kv{k, v})
+	}
+	// sort desc
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].Count > items[j-1].Count; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+	if len(items) > n {
+		items = items[:n]
+	}
+	out := make([]struct {
+		Key   int
+		Count int
+	}, len(items))
+	for i := range items {
+		out[i].Key = items[i].Key
+		out[i].Count = items[i].Count
+	}
+	return out
+}
+
+func topProc(m map[string]int, n int) []struct {
+	Key   string
+	Count int
+} {
+	type kv struct {
+		Key   string
+		Count int
+	}
+	items := make([]kv, 0, len(m))
+	for k, v := range m {
+		items = append(items, kv{k, v})
+	}
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].Count > items[j-1].Count; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+	if len(items) > n {
+		items = items[:n]
+	}
+	out := make([]struct {
+		Key   string
+		Count int
+	}, len(items))
+	for i := range items {
+		out[i].Key = items[i].Key
+		out[i].Count = items[i].Count
+	}
+	return out
+}
+
+func (m model) renderDashboard() string {
+	total, byPort, byProc, recent := killStats()
+	maxPort := 1
+	for _, v := range byPort {
+		if v > maxPort {
+			maxPort = v
+		}
+	}
+	maxProc := 1
+	for _, v := range byProc {
+		if v > maxProc {
+			maxProc = v
+		}
+	}
+	pct := func(v, max int) int {
+		if max <= 0 {
+			return 0
+		}
+		w := int(float64(v) / float64(max) * 30 * m.dashboardAnim)
+		if w < 1 && v > 0 {
+			w = 1
+		}
+		return w
+	}
+
+	lines := make([]string, 0, 40)
+	lines = append(lines, titleStyle.Render("gkport dashboard")+"  "+faintStyle.Render("kill telemetry"))
+	lines = append(lines, rule(m.width))
+	lines = append(lines, "")
+	lines = append(lines, accentStyle.Render("totals"))
+	lines = append(lines, fmt.Sprintf("  total kills: %d   unique ports: %d   unique processes: %d", total, len(byPort), len(byProc)))
+	lines = append(lines, "")
+	lines = append(lines, accentStyle.Render("most killed ports"))
+	for _, e := range topN(byPort, 5) {
+		bar := strings.Repeat("█", pct(e.Count, maxPort))
+		lines = append(lines, fmt.Sprintf("  %-6d %s %d", e.Key, accentStyle.Render(bar), e.Count))
+	}
+	lines = append(lines, "")
+	lines = append(lines, accentStyle.Render("most killed processes"))
+	for _, e := range topProc(byProc, 5) {
+		bar := strings.Repeat("█", pct(e.Count, maxProc))
+		lines = append(lines, fmt.Sprintf("  %-14s %s %d", e.Key, noticeStyle.Render(bar), e.Count))
+	}
+	lines = append(lines, "")
+	lines = append(lines, accentStyle.Render("recent kills (newest first)"))
+	if len(recent) == 0 {
+		lines = append(lines, "  none yet")
+	} else {
+		for _, r := range recent {
+			lines = append(lines, fmt.Sprintf("  %-6d %-14s %s", r.Port, shortName(PortInfo{Name: r.Name}), r.Time))
+		}
+	}
+	lines = append(lines, "")
+	lines = append(lines, rule(m.width))
+	lines = append(lines, faintStyle.Render("d/Esc/q  back to list   r  reload history"))
+	return strings.Join(lines, "\n")
+}
+
 func (m model) View() string {
 	if m.quitting {
 		return ""
+	}
+	if m.mode == modeDashboard {
+		return m.renderDashboard()
 	}
 
 	if m.width > 0 && (m.width < 40 || m.height < 10) {

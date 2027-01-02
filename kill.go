@@ -420,6 +420,33 @@ func appendKillHistory(rec KillRecord) error {
 	return writeKillHistory(recs)
 }
 
+// killStats aggregates the persisted kill history into counts for the dashboard.
+func killStats() (total int, byPort map[int]int, byProc map[string]int, recent []KillRecord) {
+	byPort = make(map[int]int)
+	byProc = make(map[string]int)
+	recs := loadKillHistory()
+	total = len(recs)
+	for _, r := range recs {
+		byPort[r.Port]++
+		name := strings.TrimSpace(r.Name)
+		if name == "" {
+			name = "(unknown)"
+		}
+		byProc[name]++
+	}
+	if len(recs) > 10 {
+		recent = recs[len(recs)-10:]
+	} else {
+		recent = recs
+	}
+	// recent in newest-first order
+	out := make([]KillRecord, len(recent))
+	for i := range recent {
+		out[len(recent)-1-i] = recent[i]
+	}
+	return total, byPort, byProc, out
+}
+
 func undoKill() (KillRecord, error) {
 	recs := loadKillHistory()
 	if len(recs) == 0 {
